@@ -42,6 +42,15 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8091/api/diagnoses -Content
 
 只在演示入口注入模型替身、手册 BM25 和回放观测。回环 HTTP 实测 R01 查队列与 Worker，引用 D6、T1、T2，停止原因未知。R02 查队列、投递器与受理日志，引用 D1、T1～T3，单条任务去向未知。R03 只取得超时，无有效引用，队列状态未知。
 
+## Vue 诊断工作台
+
+Windows 上在仓库根打开两个 PowerShell 终端。需要 uv、Python 3.12 和 Node.js（已验证 24.11.1）。
+
+1. 后端执行 `uv run --directory backend python -m evals.demo`。
+2. 前端执行 `Set-Location frontend`，首次运行 `npm.cmd ci`，然后 `npm.cmd run dev`。打开 Vite 显示的 127.0.0.1 地址。若后端改用 18091 端口，在启动前端前执行 `$env:OPSPILOT_PORT='18091'`。
+
+页面只在识别到演示服务后允许提交。选择 R01，按 Ctrl+Enter，展开右侧 T1 查看队列摘要与时间，展开 T2 查看 Worker，点击 D 编号查看手册原文与版本。案例与观测均为本地回放。前端验证在 frontend 执行 `npm.cmd test`、`npm.cmd run typecheck` 和 `npm.cmd run build`。
+
 ## 工作清单
 
 | 业务能力 | 完成条件 | 状态 |

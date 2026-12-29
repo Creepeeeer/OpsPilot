@@ -1,0 +1,149 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import {
+  Activity, AlertCircle, ArrowRight, Boxes, ChevronDown, CircleCheck, Clock3, FlaskConical,
+  History, ListChecks, Play, RotateCcw, Settings2, SquareTerminal, Timer, Unplug,
+} from '@lucide/vue'
+import { capabilities, diagnose, duration, type Result, type Scenario } from './api'
+import Evidence from './Evidence.vue'
+
+const scenarios = ref<Scenario[]>([])
+const connection = ref<'checking' | 'offline' | 'ready'>('checking')
+const caseId = ref('R01')
+const question = ref('')
+const minutes = ref(5)
+const result = ref<Result>()
+const report = computed(() => result.value?.data)
+const busy = ref(false)
+const error = ref('')
+let active: AbortController | undefined
+
+async function connect() {
+  connection.value = 'checking'
+  try {
+    scenarios.value = await capabilities()
+    connection.value = 'ready'
+    selectCase()
+  } catch {
+    connection.value = 'offline'
+  }
+}
+onMounted(connect)
+onUnmounted(() => active?.abort())
+
+function clear() {
+  active?.abort()
+  active = undefined
+  busy.value = false
+  error.value = ''
+  result.value = undefined
+}
+function selectCase() {
+  clear()
+  question.value = scenarios.value.find(s => s.caseId === caseId.value)?.question ?? ''
+}
+function reset() {
+  caseId.value = 'R01'
+  minutes.value = 5
+  selectCase()
+}
+async function start() {
+  if (busy.value || !question.value.trim() || connection.value !== 'ready') return
+  clear()
+  const input = { caseId: caseId.value, question: question.value.trim(), windowMinutes: minutes.value }
+  const controller = new AbortController()
+  active = controller
+  busy.value = true
+  try {
+    const reply = await diagnose(input, controller.signal)
+    if (active === controller) result.value = reply
+  } catch (e) {
+    if (active === controller) error.value = e instanceof Error ? e.message : '无法连接诊断服务'
+  } finally {
+    if (active === controller) busy.value = false
+  }
+}
+</script>
+
+<template>
+  <header>
+    <div class="wrap bar">
+      <div class="brand"><img src="/mark.svg" alt="">OpsPilot</div>
+      <span class="connection" :class="connection"><i/>{{ { ready: '服务已连接', offline: '未连接', checking: '连接中' }[connection] }}</span>
+      <span class="mode"><FlaskConical/>模型替身 · 回放观测</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="heading">
+      <h1>故障诊断</h1>
+      <span class="target"><Boxes/>creepOJ</span>
+    </div>
+    <div v-if="connection === 'offline'" role="alert" class="error">
+      <Unplug/>未检测到演示服务。请在 backend 运行 <code>uv run python -m evals.demo</code> 并检查代理端口。
+      <button @click="connect">重新连接</button>
+    </div>
+    <div class="grid">
+      <section>
+        <form class="panel" @submit.prevent="start">
+          <h2><Settings2/>诊断请求</h2>
+          <div class="controls">
+            <label>回放案例
+              <span class="select"><History/>
+                <select v-model="caseId" :disabled="connection !== 'ready'" @change="selectCase">
+                  <option v-for="s in scenarios" :key="s.caseId">{{ s.caseId }}</option>
+                </select><ChevronDown/>
+              </span>
+            </label>
+            <label>观测窗口
+              <span class="select"><Clock3/>
+                <select v-model="minutes" :disabled="busy" @change="clear">
+                  <option v-for="n in 15" :key="n" :value="n">{{ n }} 分钟</option>
+                </select><ChevronDown/>
+              </span>
+            </label>
+          </div>
+          <label>故障描述
+            <span class="textarea">
+              <textarea v-model="question" :disabled="busy" maxlength="1000" placeholder="输入排队、沙箱或日志相关问题" @input="clear" @keydown.ctrl.enter.prevent="start"/>
+              <span>{{ question.length }} / 1000</span>
+            </span>
+          </label>
+          <div class="actions">
+            <button class="primary" :disabled="busy || !question.trim() || connection !== 'ready'">
+              <Play fill="currentColor"/>{{ busy ? '诊断中…' : '开始诊断' }}
+            </button>
+            <button type="button" @click="reset"><RotateCcw/>重置</button>
+            <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
+          </div>
+        </form>
+        <article class="panel report" aria-live="polite">
+          <h2><Activity/>诊断报告
+            <small v-if="report" :class="report.status === 'SUPPORTED' ? 'ok' : 'warn'">
+              <CircleCheck v-if="report.status === 'SUPPORTED'"/><AlertCircle v-else/>
+              {{ report.status === 'SUPPORTED' ? '有证据支持' : '证据不足' }}
+            </small>
+          </h2>
+          <div v-if="error" role="alert" class="error"><AlertCircle/>执行失败 · {{ error }}</div>
+          <template v-else-if="report">
+            <p class="conclusion">{{ report.conclusion }}</p>
+            <div class="finding"><AlertCircle/><strong>信息缺口</strong><span>{{ report.unknowns.join(' ') }}</span></div>
+            <div class="finding"><ArrowRight/><strong>下一步</strong><span>{{ report.nextChecks.join(' ') }}</span></div>
+            <footer>
+              <span><Timer/>{{ duration(report.usage.elapsedMs) }}</span>
+              <span>模型 {{ report.usage.modelCalls }} 次</span>
+              <span>工具 {{ report.usage.toolAttempts }} 次</span>
+              <span>Token 入 / 出 {{ report.usage.inputTokens ?? '未知' }} / {{ report.usage.outputTokens ?? '未知' }}</span>
+              <code>{{ report.stopReason }}</code>
+            </footer>
+          </template>
+          <div v-else class="waiting">
+            <SquareTerminal/><div><strong>{{ busy ? '正在核验现场证据…' : '等待发起诊断' }}</strong>
+            <p>运行后将在此展示结论、信息缺口和后续检查建议。</p></div>
+          </div>
+        </article>
+      </section>
+      <Evidence :key="result?.requestId" :report="report"/>
+    </div>
+    <div class="note"><ListChecks/>本地回放环境，仅使用模拟观测，不会对真实服务执行操作。</div>
+  </main>
+</template>
