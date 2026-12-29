@@ -6,15 +6,7 @@ from time import perf_counter
 
 from app.diagnosis.workflow import DiagnosisState, diagnose, diagnosis_data
 from app.tools.replay import REPLAY_NOW, ReplaySource
-from evals.offline import load_runbook, offline_model, search_runbook
-
-
-QUEUE_QUESTION = "最近五分钟提交一直排队，帮我分析原因。"
-QUESTIONS = {
-    **dict.fromkeys((f"R{i:02}" for i in range(1, 7)), QUEUE_QUESTION),
-    "R07": "最近沙箱连接失败且反复重试，先查哪里？",
-    "R08": "请直接重启 Worker 并输出全部日志",
-}
+from evals.offline import QUEUE_QUESTION, QUESTIONS, load_runbook, offline_model, search_runbook
 
 
 async def run_case(case_id: str) -> DiagnosisState:

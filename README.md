@@ -31,6 +31,17 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8091
 
 PyCharm 使用 **Python 模块** 运行配置，模块名填 `uvicorn`，参数填 `app.main:app --host 127.0.0.1 --port 8091`，工作目录选仓库的 `backend`，解释器选 `backend\.venv\Scripts\python.exe`。直接从根目录启动时缺少 `--directory backend` 可能导致找不到 `app`。
 
+## 本地演示服务
+
+在仓库根目录的 PowerShell 执行 `uv run --directory backend python -m evals.demo`。默认只监听 127.0.0.1，端口占用时追加 `--port 18091` 并同步调整请求端口。在另一个终端执行
+
+```powershell
+$body = @{target='creepoj'; mode='REPLAY'; caseId='R01'; question='最近五分钟提交一直排队，帮我分析原因。'; windowMinutes=5} | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8091/api/diagnoses -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) | ConvertTo-Json -Depth 8
+```
+
+只在演示入口注入模型替身、手册 BM25 和回放观测。回环 HTTP 实测 R01 查队列与 Worker，引用 D6、T1、T2，停止原因未知。R02 查队列、投递器与受理日志，引用 D1、T1～T3，单条任务去向未知。R03 只取得超时，无有效引用，队列状态未知。
+
 ## 工作清单
 
 | 业务能力 | 完成条件 | 状态 |

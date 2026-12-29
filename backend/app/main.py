@@ -1,7 +1,7 @@
 from typing import Annotated, Literal, Self
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.diagnosis.workflow import DiagnosisData, Model, Retriever, diagnose, diagnosis_data
 from app.tools.replay import ReplaySource
 
-app = FastAPI(title="OpsPilot")
+router = APIRouter()
 
 
 class StatusData(BaseModel):
@@ -24,7 +24,7 @@ class StatusResponse(BaseModel):
     data: StatusData = Field(default_factory=StatusData)
 
 
-@app.get("/api/status")
+@router.get("/api/status")
 def status() -> StatusResponse:
     return StatusResponse()
 
@@ -68,12 +68,11 @@ def _error(status_code: int, code: str, message: str) -> JSONResponse:
     )
 
 
-@app.exception_handler(RequestValidationError)
 async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
     return _error(400, "INVALID_REQUEST", "请求参数不合法")
 
 
-@app.post("/api/diagnoses", response_model=DiagnosisResponse)
+@router.post("/api/diagnoses", response_model=DiagnosisResponse)
 async def diagnoses(
     body: DiagnosisRequest,
     request: Request,
@@ -94,3 +93,13 @@ async def diagnoses(
         window_minutes=body.window_minutes, disconnected=request.is_disconnected,
     )
     return DiagnosisResponse(data=diagnosis_data(body.case_id, state))
+
+
+def create_app() -> FastAPI:
+    instance = FastAPI(title="OpsPilot")
+    instance.add_exception_handler(RequestValidationError, invalid_request)
+    instance.include_router(router)
+    return instance
+
+
+app = create_app()

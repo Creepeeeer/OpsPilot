@@ -73,6 +73,8 @@ query 去空白后 1～1000 字符。strategy 支持 VECTOR、BM25、HYBRID，�
 
 ### 故障诊断
 
+显式运行 `python -m evals.demo` 才注册 `GET /api/demo`。标准成功体的 data 包含 `mode=REPLAY`、`model=OFFLINE_STUB` 和 cases（仅 caseId、question）。模型替身仅支持排队、沙箱及日志相关问题，范围外返回 400。普通服务没有能力接口，客户端不得通过请求参数切换依赖。
+
 当前测试通过依赖注入提供模型替身和手册检索器。普通服务未配置时返回 503。编号格式为 `R` 加两位数字，非法格式及路径返回 400，未登记编号返回 404。LIVE 当前关闭，合法的 LIVE 请求返回 503，不会执行回放。观测未取得时 `observedAt` 可为 null。
 
 `POST /api/diagnoses` 的示例请求如下。
