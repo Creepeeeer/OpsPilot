@@ -14,6 +14,7 @@ from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
+from app.diagnosis.chat import DependencyUnavailable, ProtocolError
 from app.diagnosis.report import Candidate, Citation, StopReason, VerifiedReport, finalize
 from app.tools.executor import ToolCall, ToolExecutor, ToolReply
 from app.tools.observations import (
@@ -39,10 +40,6 @@ class ModelInput:
 type Decision = ToolCall | tuple[ToolCall, ...] | Candidate | dict[str, object]
 type Model = Callable[[ModelInput], Awaitable[Decision]]
 type Retriever = Callable[[str], Awaitable[list[Citation]]]
-
-
-class DependencyUnavailable(Exception):
-    """已知上游故障，调用方仅返回固定提示。"""
 
 
 class DiagnosisState(TypedDict, total=False):
@@ -140,6 +137,8 @@ async def decide(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
     try:
         async with asyncio.timeout(executor.remaining()):
             result = await ctx.model(inputs)
+    except ProtocolError:
+        return {**update, "stop_reason": "INVALID_EVIDENCE"}
     except TimeoutError:
         return {**update, "stop_reason": "TIMEOUT"}
     except (OSError, DependencyUnavailable):

@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.diagnosis.report import ObservationSummary
+from app.diagnosis.chat import configured_model
 from app.diagnosis.workflow import (
     DependencyUnavailable, DiagnosisData, Model, Retriever, diagnose, diagnosis_data, diagnosis_steps,
 )
@@ -60,7 +61,7 @@ class DiagnosisResponse(BaseModel):
 
 
 def get_model() -> Model | None:
-    return None
+    return configured_model()
 
 
 def get_retriever() -> Retriever | None:
