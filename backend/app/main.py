@@ -4,13 +4,15 @@ from contextlib import aclosing
 from typing import Annotated, Literal, Self
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.tools.executor import summarize
-from app.diagnosis.workflow import DiagnosisData, Model, Retriever, diagnose, diagnosis_data, diagnosis_steps
+from app.diagnosis.workflow import (
+    DependencyUnavailable, DiagnosisData, Model, Retriever, diagnose, diagnosis_data, diagnosis_steps,
+)
 from app.tools.replay import ReplaySource
 
 router = APIRouter()
@@ -69,6 +71,7 @@ def _error(status_code: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(
         {"code": code, "message": message, "requestId": str(uuid4()), "data": None},
         status_code=status_code,
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -81,6 +84,7 @@ async def invalid_request(request: Request, exc: RequestValidationError) -> JSON
 async def diagnoses(
     body: DiagnosisRequest,
     request: Request,
+    response: Response,
     model: Annotated[Model | None, Depends(get_model)],
     search: Annotated[Retriever | None, Depends(get_retriever)],
 ) -> DiagnosisResponse | JSONResponse | StreamingResponse:
@@ -99,7 +103,11 @@ async def diagnoses(
         return EventStream(events(body.case_id, diagnosis_steps(body.question, **deps)),
                            media_type="text/event-stream",
                            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
-    state = await diagnose(body.question, **deps, disconnected=request.is_disconnected)
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        state = await diagnose(body.question, **deps, disconnected=request.is_disconnected)
+    except DependencyUnavailable:
+        return _error(503, "DEPENDENCY_UNAVAILABLE", "上游服务不可用")
     return DiagnosisResponse(data=diagnosis_data(body.case_id, state))
 
 
@@ -149,11 +157,11 @@ async def events(case_id: str, steps):
                 elif node == "finalize":
                     data = diagnosis_data(case_id, state).model_dump(mode="json", by_alias=True)
         yield event("final", code="OK", message="ok", data=data)
-    except OSError:
+    except DependencyUnavailable:
         yield event("error", code="DEPENDENCY_UNAVAILABLE", message="上游服务不可用", data=None)
     except Exception:
         # 传输开始后只能发送脱敏错误事件。CancelledError 直接向上传播。
-        yield event("error", code="DEPENDENCY_UNAVAILABLE", message="诊断执行失败", data=None)
+        yield event("error", code="INTERNAL_ERROR", message="诊断执行失败", data=None)
 
 
 def create_app() -> FastAPI:

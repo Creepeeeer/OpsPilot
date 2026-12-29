@@ -2,7 +2,7 @@
 
 [返回入口](../README.md) · [数据模型](database-design.md) · [工具执行边界](retrieval-and-agent.md)
 
-> **已实现 `GET /api/status` 和 `POST /api/diagnoses` 的回放路径**。其余接口为开发草案。示例中的 ID、时间、分数和观测为模拟值。
+> **已实现** `GET /api/status`、回放 `POST /api/diagnoses` 与 `POST /api/diagnoses/stream`。演示实例另提供 `GET /api/demo`。其余接口为开发草案。示例中的 ID、时间、分数和观测为模拟值。
 
 ## 通用约定
 
@@ -107,6 +107,8 @@ target 首期只允许 creepoj。question 同上。windowMinutes 默认 5，范�
 状态为 SUPPORTED 或 INSUFFICIENT。stopReason 取 FINAL、MISSING_EVIDENCE、LIMIT、TIMEOUT、INVALID_EVIDENCE。能够生成部分报告时使用 HTTP 200，工具超时等通过 observations 暴露。依赖完全不可用且无法产生报告时才返回 HTTP 错误。LIVE 响应的 caseId 为 null。
 
 ### 流式进度（已实现）
+
+两个诊断入口及业务错误均返回 `Cache-Control: no-store`。已知依赖故障且无观测时，同步返回 503。SSE 已发送响应头，无法改写 HTTP 状态，改用同一 requestId 的唯一 error 事件终止。未预期的程序异常保留同步 500 或流中 INTERNAL_ERROR。模型依赖失败前若已有观测，保留摘要并给出 MISSING_EVIDENCE，不额外请求模型。
 
 在仓库根按 README 启动演示服务，另开 PowerShell 执行下列命令。通过标准输入传 JSON，兼容 Windows PowerShell 的引号处理。
 

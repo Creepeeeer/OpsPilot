@@ -41,6 +41,10 @@ type Model = Callable[[ModelInput], Awaitable[Decision]]
 type Retriever = Callable[[str], Awaitable[list[Citation]]]
 
 
+class DependencyUnavailable(Exception):
+    """已知上游故障，调用方仅返回固定提示。"""
+
+
 class DiagnosisState(TypedDict, total=False):
     question: str
     documents: list[Citation]
@@ -104,6 +108,8 @@ async def retrieve(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
             documents = await ctx.search(state["question"])
     except TimeoutError:
         return {"steps": ("retrieve",), "stop_reason": "TIMEOUT"}
+    except OSError:
+        raise DependencyUnavailable from None
     return {"steps": ("retrieve",), "documents": documents}
 
 
@@ -136,6 +142,10 @@ async def decide(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
             result = await ctx.model(inputs)
     except TimeoutError:
         return {**update, "stop_reason": "TIMEOUT"}
+    except (OSError, DependencyUnavailable):
+        if state["observations"]:
+            return {**update, "stop_reason": "MISSING_EVIDENCE"}
+        raise DependencyUnavailable from None
     if not executor.remaining():
         return {**update, "stop_reason": "TIMEOUT"}
     if isinstance(result, ToolCall):
