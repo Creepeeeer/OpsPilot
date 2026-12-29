@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
 from time import perf_counter
@@ -106,11 +107,15 @@ async def retrieve(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
     return {"steps": ("retrieve",), "documents": documents}
 
 
+# 静态参数定义随模块加载生成。每次深拷贝后再设置窗口，避免替身或并发请求改写模板。
+_TOOL_SCHEMAS = {q.tool: q.model_json_schema() for q in (QueueQuery, ServiceQuery, LogQuery)}
+
+
 def _model_input(state: DiagnosisState, window: int) -> ModelInput:
     # 显式组装可见字段，不向模型传入图状态、回放源或调用方标签。
     tools = {}
     if state["tool_attempts"] < ToolExecutor.MAX_ATTEMPTS:
-        tools = {q.tool: q.model_json_schema() for q in (QueueQuery, ServiceQuery, LogQuery)}
+        tools = deepcopy(_TOOL_SCHEMAS)
         tools[LogQuery.tool]["properties"]["windowMinutes"]["maximum"] = window
     return ModelInput(
         state["question"], tuple(doc.model_copy() for doc in state["documents"]),
