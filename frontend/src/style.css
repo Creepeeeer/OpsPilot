@@ -105,3 +105,31 @@ footer code {margin-left:auto;font-size:12px}
   .finding span {grid-column:2}
 }
 @media(prefers-reduced-motion:reduce){* {transition:none!important}}
+.heading,.pins,.timeline {flex-wrap:wrap}
+.pins,.timeline,.timeline li {display:flex;align-items:center;gap:10px}
+.pins {margin-left:auto}
+.pins button {font-size:13px;padding:0 12px}
+.timeline {list-style:none;padding:0;margin:18px 0 0;gap:8px 14px}
+.timeline li {font-size:12px;gap:4px;color:#52647e}
+.timeline li svg {background:#e4efff;color:#265dcc;border-radius:50%;padding:2px}
+.comparison {gap:0;font-size:14px;line-height:1.65}
+.comparison>h2 {margin-bottom:16px}
+.comparison>.warn {padding:10px}
+.comparison .pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.pair>* {padding:15px 20px;min-width:0}
+.pair>*+* {border-left:1px solid var(--line)}
+.pair p {margin:6px 0 10px}
+.pair b,.comparison h2 {color:#214eae}
+.pair code {color:var(--muted)}
+.conclusions {background:#f1f6ff;border-radius:8px;font-size:16px}
+.tool-row {border-bottom:1px solid var(--line);padding-top:14px}
+.tool-row>code {font-weight:bold;padding:0 20px}
+@media(max-width:680px){
+  .pins:not(:empty) {width:100%;margin:0}
+  .pins button {font-size:12px;padding:0 8px;gap:4px}
+  .pair>* {padding:12px 7px}
+  .pair h2 {flex-wrap:wrap;font-size:16px;gap:3px}
+  .pair small {margin:0}
+  .conclusions {font-size:14px}
+  .tool-row>code {padding:0 6px}
+}

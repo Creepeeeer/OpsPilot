@@ -17,7 +17,12 @@ export interface Report {
   citations: Citation[]
   usage: { modelCalls: number; toolAttempts: number; elapsedMs: number | null; inputTokens: number | null; outputTokens: number | null }
 }
-export interface Result { requestId: string; data: Report; input: Input }
+export interface Reading extends Observation {
+  arguments: Record<string, string | number>
+  elapsedMs: number | null
+}
+export type Step = { stage: 'RETRIEVED'; count: number } | Reading
+export interface Result { requestId: string; data: Report; input: Input; readings: Reading[] }
 
 export async function capabilities(): Promise<Scenario[]> {
   const res = await fetch('/api/demo', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
@@ -29,14 +34,64 @@ export async function capabilities(): Promise<Scenario[]> {
   return data.cases
 }
 
-export async function diagnose(input: Input, signal: AbortSignal): Promise<Result> {
-  const response = await fetch('/api/diagnoses', {
+export async function* frames(stream: ReadableStream<Uint8Array>) {
+  const reader = stream.getReader()
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  let buffer = ''
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      buffer += decoder.decode(value, { stream: !done })
+      // 半个 UTF-8 字符由解码器保留，未结束的事件留到下一块。
+      let boundary
+      while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+        const lines = buffer.slice(0, boundary.index).split(/\r?\n/)
+        buffer = buffer.slice(boundary.index + boundary[0].length)
+        const data = lines.filter(l => l.startsWith('data:')).map(l => l.slice(5).replace(/^ /, ''))
+        if (data.length) yield {
+          name: lines.find(l => l.startsWith('event:'))?.slice(6).trim(),
+          payload: JSON.parse(data.join('\n')),
+        }
+      }
+      if (done) return
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+}
+
+export async function diagnose(input: Input, signal: AbortSignal, onStep: (s: Step) => void): Promise<Result> {
+  const response = await fetch('/api/diagnoses/stream', {
     method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...input, target: 'creepoj', mode: 'REPLAY' }),
   })
-  const payload = await response.json()
-  if (!response.ok || payload.code !== 'OK') throw new Error(payload.message || '诊断请求失败')
-  return { input, requestId: payload.requestId, data: payload.data }
+  if (!response.ok) {
+    const error = await response.json().catch(() => null)
+    throw new Error(error?.message || '演示服务不可用，请检查连接')
+  }
+  if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream'))
+    throw new Error('服务没有返回诊断事件流')
+  let id = ''
+  const readings: Reading[] = []
+  for await (const { name, payload } of frames(response.body)) {
+    signal.throwIfAborted()
+    id ||= payload.requestId
+    if (!id || payload.requestId !== id) throw new Error('诊断请求编号不一致')
+    if (name === 'error') throw new Error(payload.message || '诊断失败')
+    if (name === 'progress') onStep(payload)
+    if (name === 'observation') {
+      readings.push(payload)
+      onStep(payload)
+    }
+    if (name === 'final') {
+      if (payload.code !== 'OK' || payload.data?.caseId !== input.caseId ||
+          !['SUPPORTED', 'INSUFFICIENT'].includes(payload.data.status))
+        throw new Error('诊断报告无效')
+      return { input, requestId: id, data: payload.data, readings }
+    }
+  }
+  throw new Error('连接提前结束，未收到最终报告')
 }
 
 export function duration(ms?: number | null) {

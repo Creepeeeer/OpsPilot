@@ -3,9 +3,11 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   Activity, AlertCircle, ArrowRight, Boxes, ChevronDown, CircleCheck, Clock3, FlaskConical,
   History, ListChecks, Play, RotateCcw, Settings2, SquareTerminal, Timer, Unplug,
+  Pin, Columns2, X, Square, Check,
 } from '@lucide/vue'
-import { capabilities, diagnose, duration, type Result, type Scenario } from './api'
+import { capabilities, diagnose, duration, type Result, type Scenario, type Step } from './api'
 import Evidence from './Evidence.vue'
+import Comparison from './Comparison.vue'
 
 const scenarios = ref<Scenario[]>([])
 const connection = ref<'checking' | 'offline' | 'ready'>('checking')
@@ -16,6 +18,10 @@ const result = ref<Result>()
 const report = computed(() => result.value?.data)
 const busy = ref(false)
 const error = ref('')
+const steps = ref<Step[]>([])
+const stopped = ref(false)
+const pinned = ref<Result>()
+const comparing = ref(false)
 let active: AbortController | undefined
 
 async function connect() {
@@ -37,12 +43,19 @@ function clear() {
   busy.value = false
   error.value = ''
   result.value = undefined
+  steps.value = []
+  stopped.value = comparing.value = false
+}
+function stop() {
+  clear()
+  stopped.value = true
 }
 function selectCase() {
   clear()
   question.value = scenarios.value.find(s => s.caseId === caseId.value)?.question ?? ''
 }
 function reset() {
+  pinned.value = undefined
   caseId.value = 'R01'
   minutes.value = 5
   selectCase()
@@ -55,7 +68,9 @@ async function start() {
   active = controller
   busy.value = true
   try {
-    const reply = await diagnose(input, controller.signal)
+    const reply = await diagnose(input, controller.signal, step => {
+      if (active === controller) steps.value.push(step)
+    })
     if (active === controller) result.value = reply
   } catch (e) {
     if (active === controller) error.value = e instanceof Error ? e.message : '无法连接诊断服务'
@@ -77,12 +92,19 @@ async function start() {
     <div class="heading">
       <h1>故障诊断</h1>
       <span class="target"><Boxes/>creepOJ</span>
+      <div class="pins">
+        <button v-if="pinned" @click="pinned = undefined; comparing = false"><Pin/>已固定 {{ pinned.input.caseId }}<X/></button>
+        <button v-else-if="result" @click="pinned = result"><Pin/>固定本次结果</button>
+        <button class="primary" v-if="result && pinned && result.requestId !== pinned.requestId"
+                @click="comparing = !comparing"><Columns2/>{{ comparing ? '关闭对比' : '与当前结果对比' }}</button>
+      </div>
     </div>
     <div v-if="connection === 'offline'" role="alert" class="error">
       <Unplug/>未检测到演示服务。请在 backend 运行 <code>uv run python -m evals.demo</code> 并检查代理端口。
       <button @click="connect">重新连接</button>
     </div>
-    <div class="grid">
+    <Comparison v-if="pinned && result && comparing" :left="pinned" :right="result"/>
+    <div v-show="!comparing" class="grid">
       <section>
         <form class="panel" @submit.prevent="start">
           <h2><Settings2/>诊断请求</h2>
@@ -112,7 +134,8 @@ async function start() {
             <button class="primary" :disabled="busy || !question.trim() || connection !== 'ready'">
               <Play fill="currentColor"/>{{ busy ? '诊断中…' : '开始诊断' }}
             </button>
-            <button type="button" @click="reset"><RotateCcw/>重置</button>
+            <button v-if="busy" type="button" @click="stop"><Square/>停止</button>
+            <button v-else type="button" @click="reset"><RotateCcw/>重置</button>
             <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
           </div>
         </form>
@@ -123,7 +146,16 @@ async function start() {
               {{ report.status === 'SUPPORTED' ? '有证据支持' : '证据不足' }}
             </small>
           </h2>
+          <ol v-if="steps.length" class="timeline">
+            <li v-for="(step,i) in steps" :key="i">
+              <Check/>
+              <template v-if="'stage' in step">检索 {{ step.count }} 段</template>
+              <template v-else>{{ step.id }} · {{ step.status }} · {{ duration(step.elapsedMs) }}</template>
+            </li>
+            <li v-if="report"><Check/>核验完成</li>
+          </ol>
           <div v-if="error" role="alert" class="error"><AlertCircle/>执行失败 · {{ error }}</div>
+          <div v-else-if="stopped" class="waiting"><Square/>已停止，可重新发起诊断</div>
           <template v-else-if="report">
             <p class="conclusion">{{ report.conclusion }}</p>
             <div class="finding"><AlertCircle/><strong>信息缺口</strong><span>{{ report.unknowns.join(' ') }}</span></div>
