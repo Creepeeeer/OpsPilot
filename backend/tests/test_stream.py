@@ -16,6 +16,28 @@ from tests.test_demo import BODY, URL
 STREAM = URL + "/stream"
 
 
+@pytest.mark.parametrize("case,count", [("R02", "accepted=12"), ("R07", "sandbox_connection_failed=8")])
+@pytest.mark.parametrize("window", [1, 5, 15])
+def test_window_and_source(case, count, window):
+    with TestClient(create_demo()) as client:
+        demo = client.get("/api/demo").json()["data"]
+        assert demo["logWindows"] == [5]
+        scenario = next(c for c in demo["cases"] if c["caseId"] == case)
+        events = parse(client.post(STREAM, json=BODY | scenario | {"windowMinutes": window}))
+    readings = [value for name, value in events if name == "observation"]
+    report = events[-1][1]["data"]
+    for item, final in zip(readings, report["observations"], strict=True):
+        assert final.items() <= item.items()
+    assert all(i["status"] == "OK" and i["timeBasis"] == "SOURCE" for i in readings[:-1])
+    log = readings[-1]
+    assert log["arguments"]["windowMinutes"] == window
+    if window == 5:
+        assert count in log["summary"] and report["status"] == "SUPPORTED"
+    else:
+        assert log["summary"] == "UNAVAILABLE" and log["observedAt"] is None
+        assert "timeBasis" not in log and report["status"] == "INSUFFICIENT"
+
+
 def parse(response):
     assert response.headers["content-type"].startswith("text/event-stream")
     events = []

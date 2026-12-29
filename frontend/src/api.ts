@@ -1,6 +1,7 @@
 export interface Scenario { caseId: string; question: string }
 export interface Input extends Scenario { windowMinutes: number }
 export interface Observation {
+  timeBasis?: 'SOURCE' | 'LOCAL_READ'
   id: string; tool: string; status: string; observedAt: string | null; summary: string
 }
 export interface Citation {
@@ -24,14 +25,20 @@ export interface Reading extends Observation {
 export type Step = { stage: 'RETRIEVED'; count: number } | Reading
 export interface Result { requestId: string; data: Report; input: Input; readings: Reading[] }
 
-export async function capabilities(): Promise<Scenario[]> {
+export function observationTime(o: Observation) {
+  if (!o.observedAt) return '时间未知'
+  const label = o.timeBasis === 'LOCAL_READ' ? '本机读取' : o.timeBasis === 'SOURCE' ? '来源采样' : '观测时间'
+  return label + ' ' + o.observedAt
+}
+
+export async function capabilities(): Promise<{ cases: Scenario[]; logWindows?: number[] }> {
   const res = await fetch('/api/demo', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
   const { data } = await res.json()
   if (!res.ok || data?.mode !== 'REPLAY' || data?.model !== 'OFFLINE_STUB' ||
       !Array.isArray(data.cases) || !data.cases.length ||
       !data.cases.every((item: Scenario) => /^R\d\d$/.test(item.caseId) && typeof item.question === 'string'))
     throw new Error('未识别演示服务')
-  return data.cases
+  return data
 }
 
 export async function* frames(stream: ReadableStream<Uint8Array>) {

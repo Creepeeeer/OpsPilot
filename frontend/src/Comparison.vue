@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Columns2 } from '@lucide/vue'
-import { duration, type Result, type Reading } from './api'
+import { duration, observationTime, type Result, type Reading } from './api'
 
 const props = defineProps<{ left: Result; right: Result }>()
 const runs = computed(() => [props.left, props.right])
@@ -40,7 +40,7 @@ function values(run: Result, key: string) {
           <div v-for="o in values(r,key)" :key="r.requestId + o.id">
             <b>{{ r.input.caseId }} / {{ o.id }}</b> · {{ o.status }} · {{ duration(o.elapsedMs) }}
             <p>{{ o.summary }}</p>
-            <time>{{ o.observedAt ?? '时间未知' }}</time>
+            <time>{{ observationTime(o) }}</time>
           </div>
           <span v-if="!values(r,key).length" class="hint">未查询</span>
         </div>

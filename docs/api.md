@@ -73,6 +73,10 @@ query 去空白后 1～1000 字符。strategy 支持 VECTOR、BM25、HYBRID，�
 
 ### 故障诊断
 
+演示 `GET /api/demo` 返回数据集级 `data.logWindows: [5]`。1～15 分钟窗口只约束日志。R02 在 5 分钟可见 12 条受理记录，改为 1 分钟日志为 UNAVAILABLE，保留空队列、1 个消费者和投递开关关闭的快照，无法确认这段时间的受理与投递故障。
+
+SSE observation 和最终 observations 共用可选字段 `timeBasis`。SOURCE 表示来源采样，LOCAL_READ 仅指本机读取，不代表 Broker 采样时刻。缺失 observedAt 显示未知，旧版无来源时只展示观测时间。
+
 显式运行 `python -m evals.demo` 才注册 `GET /api/demo`。标准成功体的 data 包含 `mode=REPLAY`、`model=OFFLINE_STUB` 和 cases（仅 caseId、question）。模型替身仅支持排队、沙箱及日志相关问题，范围外返回 400。普通服务没有能力接口，客户端不得通过请求参数切换依赖。
 
 当前测试通过依赖注入提供模型替身和手册检索器。普通服务未配置时返回 503。编号格式为 `R` 加两位数字，非法格式及路径返回 400，未登记编号返回 404。LIVE 当前关闭，合法的 LIVE 请求返回 503，不会执行回放。观测未取得时 `observedAt` 可为 null。

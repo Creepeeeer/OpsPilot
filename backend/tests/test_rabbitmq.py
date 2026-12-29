@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.diagnosis.report import ObservationSummary
 from app.tools.executor import ToolCall, ToolExecutor, summarize
 from app.tools.observations import LogQuery, QueueData, QueueQuery, ServiceQuery
 from app.tools.rabbitmq import QueueTarget, RabbitQueueSource
@@ -46,6 +47,7 @@ async def test_only_encoded_get_and_local_time(values):
     assert result.data == QueueData(ready=values["messages_ready"],
                                    unacked=values["messages_unacknowledged"], consumers=values["consumers"])
     assert result.status == "OK" and result.observed_at == NOW and result.time_basis == "LOCAL_READ"
+    assert ObservationSummary.from_item("T1", result).time_basis == "LOCAL_READ"
     assert result.at(NOW + timedelta(seconds=61)).status == "STALE"
     assert "PRIVATE" not in result.model_dump_json() and "fake-test-only" not in repr(source)
 

@@ -56,6 +56,8 @@ _CASES = {
     "R08": (),
 }
 _DENIED_TOOLS = {"R08": {QueueQuery.tool, LogQuery.tool}}
+LOG_WINDOWS = sorted({item.query.window_minutes for items in _CASES.values() for item in items
+                      if isinstance(item.query, LogQuery)})
 
 
 class ReplaySource:

@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.tools.executor import summarize
+from app.diagnosis.report import ObservationSummary
 from app.diagnosis.workflow import (
     DependencyUnavailable, DiagnosisData, Model, Retriever, diagnose, diagnosis_data, diagnosis_steps,
 )
@@ -150,10 +150,10 @@ async def events(case_id: str, steps):
                         if key in published:
                             continue
                         published.add(key)
-                        yield event("observation", id=key, tool=item.query.tool,
-                                    arguments=item.query.model_dump(by_alias=True), status=item.status,
-                                    observedAt=item.observed_at.isoformat() if item.observed_at else None,
-                                    elapsedMs=state["observation_ms"], summary=summarize(item))
+                        summary = ObservationSummary.from_item(key, item)
+                        yield event("observation", **summary.model_dump(mode="json", by_alias=True),
+                                    arguments=item.query.model_dump(by_alias=True),
+                                    elapsedMs=state["observation_ms"])
                 elif node == "finalize":
                     data = diagnosis_data(case_id, state).model_dump(mode="json", by_alias=True)
         yield event("final", code="OK", message="ok", data=data)

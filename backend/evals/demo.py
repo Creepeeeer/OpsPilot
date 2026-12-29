@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request, Response
 
 from app.main import DiagnosisRequest, _error, create_app, get_model, get_retriever
 from evals.offline import QUESTIONS, offline_model, search_runbook
+from app.tools.replay import LOG_WINDOWS
 
 
 class UnsupportedQuestion(ValueError):
@@ -34,6 +35,7 @@ def create_demo() -> FastAPI:
         response.headers["Cache-Control"] = "no-store"
         return {"code": "OK", "message": "ok", "requestId": str(uuid4()), "data": {
             "mode": "REPLAY", "model": "OFFLINE_STUB",
+            "logWindows": LOG_WINDOWS,
             "cases": [{"caseId": key, "question": value} for key, value in QUESTIONS.items()],
         }}
 

@@ -148,7 +148,7 @@ async def test_supported_reports_use_server_values() -> None:
     assert result["citations"] == [DOC.model_dump(by_alias=True)]
     assert result["observations"][1] == {
         "id": "T2", "tool": "getServiceStatus", "status": "OK",
-        "observedAt": "2027-01-20T08:00:00Z", "summary": "worker=STOPPED",
+        "observedAt": "2027-01-20T08:00:00Z", "timeBasis": "SOURCE", "summary": "worker=STOPPED",
     }
     two = await observe("R02", "queue", "backend", "backend-logs")
     report = finalize(DISPATCH, [], two, now=REPLAY_NOW)

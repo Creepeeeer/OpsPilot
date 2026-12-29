@@ -10,6 +10,7 @@ import Evidence from './Evidence.vue'
 import Comparison from './Comparison.vue'
 
 const scenarios = ref<Scenario[]>([])
+const logWindows = ref<number[]>([])
 const connection = ref<'checking' | 'offline' | 'ready'>('checking')
 const caseId = ref('R01')
 const question = ref('')
@@ -27,7 +28,9 @@ let active: AbortController | undefined
 async function connect() {
   connection.value = 'checking'
   try {
-    scenarios.value = await capabilities()
+    const demo = await capabilities()
+    scenarios.value = demo.cases
+    logWindows.value = demo.logWindows ?? []
     connection.value = 'ready'
     selectCase()
   } catch {
@@ -124,6 +127,9 @@ async function start() {
               </span>
             </label>
           </div>
+          <p v-if="logWindows.length && !logWindows.includes(minutes)" class="hint" role="status">
+            样例日志仅提供 {{ logWindows.join('、') }} 分钟汇总，其他窗口可能缺少证据
+          </p>
           <label>故障描述
             <span class="textarea">
               <textarea v-model="question" :disabled="busy" maxlength="1000" placeholder="输入排队、沙箱或日志相关问题" @input="clear" @keydown.ctrl.enter.prevent="start"/>

@@ -41,7 +41,13 @@ class ObservationSummary(BaseModel):
     tool: str
     status: Status
     observed_at: datetime | None
+    time_basis: Literal["SOURCE", "LOCAL_READ"] | None = Field(default=None, exclude_if=lambda v: v is None)
     summary: str
+
+    @classmethod
+    def from_item(cls, key: str, item: Observation) -> "ObservationSummary":
+        return cls(id=key, tool=item.query.tool, status=item.status, observed_at=item.observed_at,
+                   time_basis=item.time_basis if item.observed_at else None, summary=summarize(item))
 
 
 class VerifiedReport(BaseModel):
@@ -152,8 +158,7 @@ def finalize(
     docs = {doc.id: doc for doc in documents}
     items = {key: item.at(now) for key, item in observations.items()}
     summaries = [
-        ObservationSummary(id=key, tool=item.query.tool, status=item.status,
-                           observed_at=item.observed_at, summary=summarize(item))
+        ObservationSummary.from_item(key, item)
         for key, item in items.items()
     ]
     # 候选可能只挑有利的证据。检查冲突时必须看全部新鲜观测。
