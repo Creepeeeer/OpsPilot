@@ -106,7 +106,17 @@ target 首期只允许 creepoj。question 同上。windowMinutes 默认 5，范�
 
 状态为 SUPPORTED 或 INSUFFICIENT。stopReason 取 FINAL、MISSING_EVIDENCE、LIMIT、TIMEOUT、INVALID_EVIDENCE。能够生成部分报告时使用 HTTP 200，工具超时等通过 observations 暴露。依赖完全不可用且无法产生报告时才返回 HTTP 错误。LIVE 响应的 caseId 为 null。
 
-### 可选流式进度
+### 流式进度（已实现）
+
+在仓库根按 README 启动演示服务，另开 PowerShell 执行下列命令。通过标准输入传 JSON，兼容 Windows PowerShell 的引号处理。
+
+```powershell
+'{"target":"creepoj","question":"QUEUED","mode":"REPLAY","caseId":"R01","windowMinutes":5}' | curl.exe -N -H "Content-Type: application/json" --data-binary "@-" http://127.0.0.1:8091/api/diagnoses/stream
+```
+
+每条事件的 JSON 都带同一个 requestId。progress 使用 stage=RETRIEVED 和 count。observation 每个新编号一次，包含 id、tool、arguments、status、observedAt、elapsedMs（本次工具步骤耗时）与 summary。R01 真实回环记录依次为 RETRIEVED、T1 队列 ready=36 / unacked=0 / consumers=0、T2 worker=STOPPED、final OK。
+
+参数、模式与依赖配置错误在开始前返回 400、404 或 503。流中依赖异常只返回一次脱敏 error，code 为 DEPENDENCY_UNAVAILABLE。预算耗尽或诊断超时时 final 中保留部分报告，stopReason 为 LIMIT 或 TIMEOUT。断连取消执行，不再补发结束事件。
 
 `POST /api/diagnoses/stream` 用 Fetch 读取 SSE，复用上述一次诊断执行。先发 progress 或 observation，再恰好发送一个 final 或 error 后关闭。final 事件在 data 行携带同步响应的完整 JSON。不要同时发起一次同步请求。断连取消后续工具及模型请求，不自动重试整个诊断。
 

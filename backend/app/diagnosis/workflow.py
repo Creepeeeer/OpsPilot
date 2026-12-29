@@ -1,5 +1,6 @@
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import aclosing
 from dataclasses import dataclass
 from datetime import datetime
 from time import perf_counter
@@ -53,6 +54,7 @@ class DiagnosisState(TypedDict, total=False):
     report: VerifiedReport
     steps: tuple[str, ...]
     elapsed_ms: int
+    observation_ms: int
 
 
 class Usage(BaseModel):
@@ -147,6 +149,7 @@ async def observe(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
     ctx = runtime.context
     await ctx.check_connection()
     executor = ctx.executor
+    start = perf_counter()
     replies = await executor.execute(*state["pending"])
     messages = []
     for reply in replies:
@@ -160,6 +163,7 @@ async def observe(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
         "steps": (*state["steps"], "observe"), "pending": (),
         "messages": (*state["messages"], *messages),
         "observations": dict(executor.evidence), "tool_attempts": executor.tool_attempts,
+        "observation_ms": round((perf_counter() - start) * 1000),
         "stop_reason": replies[-1].reason or "FINAL",
     }
 
@@ -195,11 +199,11 @@ def _compile():
 _GRAPH = _compile()
 
 
-async def diagnose(
+async def diagnosis_steps(
     question: str, *, model: Model, search: Retriever,
     read: Callable[[Query], Awaitable[Observation]], clock: Callable[[], datetime],
     window_minutes: int = 5, disconnected: Callable[[], Awaitable[bool]] | None = None,
-) -> DiagnosisState:
+) -> AsyncIterator[DiagnosisState]:
     start = perf_counter()
     executor = ToolExecutor(read, clock=clock, window_minutes=window_minutes)
     ctx = _Context(model, search, executor, clock, window_minutes, disconnected)
@@ -211,9 +215,20 @@ async def diagnose(
     # 回放和本地诊断都不向外部追踪服务上传状态。
     with tracing_context(enabled=False, parent=False):
         try:
-            result = await _GRAPH.ainvoke(initial, context=ctx, config={"recursion_limit": 16})
+            # 直接迭代同一次图执行。慢消费者在 yield 处自然形成背压。
+            stream = _GRAPH.astream(initial, context=ctx, stream_mode="values",
+                                    config={"recursion_limit": 16})
+            async with aclosing(stream):
+                async for state in stream:
+                    if state.get("steps"):
+                        yield {**state, "elapsed_ms": round((perf_counter() - start) * 1000)}
         except NodeCancelledError as exc:
             # LangGraph 将节点主动报告的断连包装为节点错误，调用方仍需收到取消。
             raise asyncio.CancelledError from exc
-    result["elapsed_ms"] = round((perf_counter() - start) * 1000)
+
+
+async def diagnose(question: str, **dependencies) -> DiagnosisState:
+    async for state in diagnosis_steps(question, **dependencies):
+        if "report" in state:
+            result = state
     return result

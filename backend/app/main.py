@@ -1,12 +1,16 @@
+import asyncio
+import json
+from contextlib import aclosing
 from typing import Annotated, Literal, Self
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.diagnosis.workflow import DiagnosisData, Model, Retriever, diagnose, diagnosis_data
+from app.tools.executor import summarize
+from app.diagnosis.workflow import DiagnosisData, Model, Retriever, diagnose, diagnosis_data, diagnosis_steps
 from app.tools.replay import ReplaySource
 
 router = APIRouter()
@@ -72,13 +76,14 @@ async def invalid_request(request: Request, exc: RequestValidationError) -> JSON
     return _error(400, "INVALID_REQUEST", "请求参数不合法")
 
 
+@router.post("/api/diagnoses/stream", response_class=StreamingResponse, response_model=None)
 @router.post("/api/diagnoses", response_model=DiagnosisResponse)
 async def diagnoses(
     body: DiagnosisRequest,
     request: Request,
     model: Annotated[Model | None, Depends(get_model)],
     search: Annotated[Retriever | None, Depends(get_retriever)],
-) -> DiagnosisResponse | JSONResponse:
+) -> DiagnosisResponse | JSONResponse | StreamingResponse:
     if body.mode == "LIVE":
         return _error(503, "DEPENDENCY_UNAVAILABLE", "实际观测未启用")
     assert body.case_id is not None
@@ -88,11 +93,67 @@ async def diagnoses(
         return _error(404, "NOT_FOUND", "回放编号不存在")
     if model is None or search is None:
         return _error(503, "DEPENDENCY_UNAVAILABLE", "诊断模型或检索器未配置")
-    state = await diagnose(
-        body.question, model=model, search=search, read=source.read, clock=source.clock,
-        window_minutes=body.window_minutes, disconnected=request.is_disconnected,
-    )
+    deps = dict(model=model, search=search, read=source.read, clock=source.clock,
+                window_minutes=body.window_minutes)
+    if request.url.path.endswith("/stream"):
+        return EventStream(events(body.case_id, diagnosis_steps(body.question, **deps)),
+                           media_type="text/event-stream",
+                           headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    state = await diagnose(body.question, **deps, disconnected=request.is_disconnected)
     return DiagnosisResponse(data=diagnosis_data(body.case_id, state))
+
+
+class EventStream(StreamingResponse):
+    async def stream_response(self, send):
+        async with aclosing(self.body_iterator):
+            await super().stream_response(send)
+
+    async def __call__(self, scope, receive, send):
+        # ASGI 2.4 仅靠下一次 send 无法发现模型挂起期间的断连。
+        # 只让监听任务读取 receive，结束时同步回收发送任务与图生成器。
+        writer = asyncio.create_task(self.stream_response(send))
+        listener = asyncio.create_task(self.listen_for_disconnect(receive))
+        try:
+            await asyncio.wait((writer, listener), return_when=asyncio.FIRST_COMPLETED)
+            if writer.done():
+                writer.result()
+        finally:
+            writer.cancel()
+            listener.cancel()
+            await asyncio.gather(writer, listener, return_exceptions=True)
+
+
+async def events(case_id: str, steps):
+    request_id = uuid4()
+
+    def event(name: str, **fields) -> str:
+        payload = json.dumps({"requestId": str(request_id), **fields}, ensure_ascii=False)
+        return f"event: {name}\ndata: {payload}\n\n"
+
+    published = set()
+    try:
+        async with aclosing(steps):
+            async for state in steps:
+                node = state["steps"][-1]
+                if node == "retrieve" and state["stop_reason"] == "FINAL":
+                    yield event("progress", stage="RETRIEVED", count=len(state["documents"]))
+                elif node == "observe":
+                    for key, item in state["observations"].items():
+                        if key in published:
+                            continue
+                        published.add(key)
+                        yield event("observation", id=key, tool=item.query.tool,
+                                    arguments=item.query.model_dump(by_alias=True), status=item.status,
+                                    observedAt=item.observed_at.isoformat() if item.observed_at else None,
+                                    elapsedMs=state["observation_ms"], summary=summarize(item))
+                elif node == "finalize":
+                    data = diagnosis_data(case_id, state).model_dump(mode="json", by_alias=True)
+        yield event("final", code="OK", message="ok", data=data)
+    except OSError:
+        yield event("error", code="DEPENDENCY_UNAVAILABLE", message="上游服务不可用", data=None)
+    except Exception:
+        # 传输开始后只能发送脱敏错误事件。CancelledError 直接向上传播。
+        yield event("error", code="DEPENDENCY_UNAVAILABLE", message="诊断执行失败", data=None)
 
 
 def create_app() -> FastAPI:
