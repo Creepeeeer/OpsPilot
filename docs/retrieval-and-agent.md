@@ -50,6 +50,35 @@ rrf(d) = sum(1 / (60 + rank_i(d)))
 
 工具输出统一为 `OK`、`UNAVAILABLE`、`DENIED`、`STALE` 或 `TIMEOUT`。缺失计数使用 null。队列和服务瞬时快照默认超过 60 秒视为过旧，日志按窗口核对。回放使用固定测试时钟。服务运行不代表正在消费；队列有消息也不证明某个特定提交在其中。
 
+### RabbitMQ 队列读取协议（离线验证）
+
+[RabbitQueueSource.read](../backend/app/tools/rabbitmq.py) 仅接收既有工具查询。
+按 [RabbitMQ HTTP API](https://www.rabbitmq.com/docs/http-api-reference) 只发一次
+`GET /api/queues/{vhost}/{name}`。使用未编码的配置值，分别按 UTF-8 百分号编码成独立路径段，默认 vhost 为 `%2F`。无请求体、重定向或重试。代理对编码斜线的处理仍需按[管理插件说明](https://www.rabbitmq.com/docs/management)联调。
+
+[监控字段](https://www.rabbitmq.com/docs/monitoring)中的 `messages_ready` 为待投递数，
+`messages_unacknowledged` 为已投递未确认数。[队列指标](https://www.rabbitmq.com/docs/prometheus)中的消费者数表示队列上的消费者，适配器读取详情的 `consumers`，不能据此判断进程数。隔离联调时还需确认目标版本及统计配置确实暴露这三个整数。
+
+| 返回条件 | 工具结果 |
+|---|---|
+| 200 且三项均为非负整数，允许全零 | OK，仅保留三项计数 |
+| 缺字段、null、类型异常、负数、非法 JSON、返回了其他队列或虚拟主机 | UNAVAILABLE，无计数 |
+| 401、403 | DENIED |
+| 3xx、404、429、5xx、其他非 200、连接失败 | UNAVAILABLE |
+| HTTPX 超时、单次 3 秒或剩余预算耗尽 | TIMEOUT |
+| 请求被取消 | 向上传播取消 |
+| 服务状态与日志 | UNAVAILABLE，不补回放 |
+
+实际读取的 `observed_at` 取本机读完并解析的 UTC 时间，`time_basis=LOCAL_READ`。60 秒只限制本地读取年龄。上游采样时刻未知，统计刷新间隔、代理缓存和时钟偏差会影响判断。固定回放仍用来源时间。执行器按剩余总时限包住调用，独立读取可用 remaining 缩短 HTTPX 与整体等待上限。
+
+服务端配置占位如下，未提供自动读取或启用 LIVE 的入口。
+
+| 管理地址 | vhost | 唯一队列名 | 只读用户名 | 凭据引用 |
+|---|---|---|---|---|
+| `""` | `""` | `""` | `""` | `""` |
+
+后续仅在隔离 Broker 核实管理插件、HTTPS 地址及端口、证书信任、vhost、队列、最小只读权限与统计刷新周期。非 TLS 仅允许回环 IP。显式注入专用 HTTPX 客户端和 BasicAuth，禁用环境代理和传输重试，凭据不进地址。当前在 backend 执行 `uv run pytest -q tests/test_rabbitmq.py` 只用 MockTransport 和本地应用，未访问 Broker。
+
 ### 服务端执行约束
 
 - 一次诊断最多 5 次模型请求、4 次工具尝试、总计 30 秒，单个工具上限 3 秒。每次调用按剩余时间收紧超时。拦截无效请求也计入工具尝试。首版每轮只接受一个工具请求。

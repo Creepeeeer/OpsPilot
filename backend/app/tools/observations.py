@@ -56,6 +56,7 @@ class Observation(BaseModel):
     query: Query
     status: Status
     observed_at: AwareDatetime | None = None
+    time_basis: Literal["SOURCE", "LOCAL_READ"] = "SOURCE"
     data: QueueData | ServiceData | LogData | None = None
 
     @model_validator(mode="after")

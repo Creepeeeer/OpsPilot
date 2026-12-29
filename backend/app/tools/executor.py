@@ -58,6 +58,7 @@ class ToolExecutor:
 
     MAX_ATTEMPTS = 4
     MAX_MODEL_CALLS = 5
+    TOOL_SECONDS = 3.0
 
     def __init__(
         self,
@@ -126,7 +127,7 @@ class ToolExecutor:
         key = self._cache.get(query)
         if key is None:
             started = self._monotonic()
-            deadline = min(started + 3.0, self.deadline)
+            deadline = min(started + self.TOOL_SECONDS, self.deadline)
             if started >= deadline:
                 return ToolReply(call.call_id, "TIMEOUT", "总时限已到", reason="TIMEOUT")
             self._busy = True
