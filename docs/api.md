@@ -1,0 +1,136 @@
+# HTTP 接口契约
+
+[返回入口](../README.md) · [数据模型](database-design.md) · [工具执行边界](retrieval-and-agent.md)
+
+> **已实现 `GET /api/status` 和 `POST /api/diagnoses` 的回放路径**。其余接口为开发草案。示例中的 ID、时间、分数和观测为模拟值。
+
+## 通用约定
+
+本机 `http://127.0.0.1:8091`。路径含 `/api`。JSON 使用 UTF-8 与 camelCase，数据库主键传十进制字符串，时间传 UTC ISO 8601。普通响应为 `{code, message, requestId, data}`，HTTP 成功时 code 为 `OK`，失败时 data 为 null。请求 ID 由服务端生成，敏感响应禁止 HTTP 缓存。
+
+| 方法与路径 | 输入 | 成功时 data |
+|---|---|---|
+| GET /api/status | 无 | 服务名称、运行状态 |
+| POST /api/documents | multipart 表单 | 文档、修订号、片段数及导入动作 |
+| GET /api/documents | page、pageSize | total、page、pageSize、records |
+| DELETE /api/documents/{id} | 必填查询参数 revision | deleted、id |
+| POST /api/retrieval/search | 检索调试 | 实际策略、片段、耗时和告警 |
+| POST /api/answers | 基于手册回答 | status、answer、citations |
+| POST /api/diagnoses | 故障描述与观测模式 | 诊断结论、证据、行动建议与用量 |
+| POST /api/diagnoses/stream | 同上，可选 | text/event-stream |
+
+### 状态与导入
+
+`GET /api/status` 仅检查应用进程能响应，HTTP 200。不能据此判断模型、数据库或 Worker 可用。
+
+```json
+{"code":"OK","message":"ok","requestId":"req-001","data":{"service":"opspilot","status":"UP"}}
+```
+
+导入字段为 `sourceKey`、`title`、`file`。逻辑名匹配 `^[a-z0-9][a-z0-9._-]{0,127}$`，标题去空白后 1～200 字符。单个非空 UTF-8 的 .md 或 .txt 文件，最大 1 MiB，拒绝二进制内容。只消费文件流，不拼接本地路径。新增、替换、无变化一律 HTTP 200。
+
+```bash
+curl -F 'sourceKey=creepoj-queue' -F 'title=判题排队排障手册' \
+  -F 'file=@examples/queue-runbook.md' http://127.0.0.1:8091/api/documents
+```
+
+从仓库根执行上例。下方为 data 示例。
+
+```json
+{"id":"12","sourceKey":"creepoj-queue","revision":1,"chunkCount":5,"action":"CREATED"}
+```
+
+action 可为 CREATED、REPLACED、UNCHANGED。分页从 1 起，默认每页 20，最多 100。按 updatedAt、id 降序。每行有 id、sourceKey、title、revision、chunkCount、updatedAt。删除按 ID 和 revision 条件匹配，成功返回 `{"deleted":true,"id":"12"}`。未知 ID 为 404，过期修订号为 409。
+
+### 检索与回答
+
+`POST /api/retrieval/search` 的示例请求如下。
+
+```json
+{"query":"judge_task 长时间 PENDING 先查哪里？","strategy":"HYBRID","topK":5,"rerank":false}
+```
+
+query 去空白后 1～1000 字符。strategy 支持 VECTOR、BM25、HYBRID，默认 HYBRID。分阶段开发时，仅开放已实现的策略，混合检索完成前由调用方显式指定 VECTOR。topK 默认 5，范围 1～10。rerank 默认 false。无结果返回空数组。向量路径不可用时显式失败，不自动换成关键词策略。
+
+```json
+{
+  "strategy":"HYBRID","rerankApplied":false,"elapsedMs":42,"warnings":[],
+  "hits":[{"id":"D1","documentId":"12","revision":1,"chunkId":"43","sourceKey":"creepoj-queue",
+    "sectionPath":"排队排障 / 投递环节","excerpt":"先确认最近是否存在已受理的任务。",
+    "vectorRank":2,"keywordRank":1,"rrfScore":0.032522,"rerankScore":null}]
+}
+```
+
+排名从 1 起。缺失或未启用的排名、分数用 null。结果数组顺序即最终顺序。诊断和问答中的文档引用复用 id、documentId、revision、chunkId、sourceKey、sectionPath、excerpt。
+
+`POST /api/answers` 接收 `{"question":"PENDING 表示什么？"}`。question 去空白后 1～1000 字符。下方为 data 示例。
+
+```json
+{"status":"SUPPORTED","answer":"任务仍在等待领取，是否投递需另查。","citations":[{"id":"D1","documentId":"12","revision":1,"chunkId":"43","sourceKey":"creepoj-queue","sectionPath":"排队排障 / 投递环节","excerpt":"PENDING 只说明任务没有被成功领取。"}]}
+```
+
+若没有可支持回答的文档，返回 `INSUFFICIENT` 和空引用，说明缺口。纯问答不查询运行状态。
+
+### 故障诊断
+
+当前测试通过依赖注入提供模型替身和手册检索器。普通服务未配置时返回 503。编号格式为 `R` 加两位数字，非法格式及路径返回 400，未登记编号返回 404。LIVE 当前关闭，合法的 LIVE 请求返回 503，不会执行回放。观测未取得时 `observedAt` 可为 null。
+
+`POST /api/diagnoses` 的示例请求如下。
+
+```json
+{"target":"creepoj","question":"最近五分钟提交一直排队，帮我分析原因。","windowMinutes":5,"mode":"REPLAY","caseId":"R01"}
+```
+
+target 首期只允许 creepoj。question 同上。windowMinutes 默认 5，范围 1～15。mode 必填。REPLAY 只接受登记过的 caseId，禁止路径输入。LIVE 必须省略 caseId 且服务已启用真实观测，携带本地配置的 `Authorization: Bearer <token>`。不接收任何自由 SQL、命令或目标地址。
+
+```json
+{
+  "code":"OK","message":"ok","requestId":"req-008",
+  "data":{
+    "mode":"REPLAY","caseId":"R01","status":"SUPPORTED","stopReason":"FINAL",
+    "conclusion":"回放中 Worker 已停止，队列当前没有消费者。",
+    "evidenceIds":["D1","T1","T2"],
+    "citations":[{"id":"D1","documentId":"12","revision":1,"chunkId":"44","sourceKey":"creepoj-queue","sectionPath":"排队排障 / 消费环节","excerpt":"先核对消费者数量和 Worker 状态。"}],
+    "observations":[
+      {"id":"T1","tool":"getQueueStatus","status":"OK","observedAt":"2027-01-20T08:00:00Z","summary":"ready=36, unacked=0, consumers=0"},
+      {"id":"T2","tool":"getServiceStatus","status":"OK","observedAt":"2027-01-20T08:00:00Z","summary":"worker=STOPPED"}
+    ],
+    "unknowns":["进程停止原因尚未确认"],
+    "nextChecks":["查看 Worker 退出记录"],
+    "usage":{"modelCalls":3,"toolAttempts":2,"elapsedMs":1800,"inputTokens":null,"outputTokens":null}
+  }
+}
+```
+
+状态为 SUPPORTED 或 INSUFFICIENT。stopReason 取 FINAL、MISSING_EVIDENCE、LIMIT、TIMEOUT、INVALID_EVIDENCE。能够生成部分报告时使用 HTTP 200，工具超时等通过 observations 暴露。依赖完全不可用且无法产生报告时才返回 HTTP 错误。LIVE 响应的 caseId 为 null。
+
+### 可选流式进度
+
+`POST /api/diagnoses/stream` 用 Fetch 读取 SSE，复用上述一次诊断执行。先发 progress 或 observation，再恰好发送一个 final 或 error 后关闭。final 事件在 data 行携带同步响应的完整 JSON。不要同时发起一次同步请求。断连取消后续工具及模型请求，不自动重试整个诊断。
+
+```text
+event: progress
+data: {"requestId":"req-008","stage":"RETRIEVED","count":3}
+
+event: observation
+data: {"requestId":"req-008","id":"T1","tool":"getQueueStatus","status":"OK","summary":"队列存在积压"}
+
+```
+
+流开始前沿用 HTTP 错误。开始后 error 事件的 data 为下述错误对象。只传进度和脱敏摘要，结论核验完再发送。
+
+## 失败契约
+
+```json
+{"code":"REVISION_CONFLICT","message":"文档已更新，请重新获取当前版本","requestId":"req-009","data":null}
+```
+
+| HTTP | code | 场景 |
+|---|---|---|
+| 400 | INVALID_REQUEST | 参数、窗口、文件内容或模式组合非法 |
+| 401 / 403 | UNAUTHORIZED / FORBIDDEN | LIVE 凭证无效或目标不被允许 |
+| 404 | NOT_FOUND | 文档或回放编号不存在 |
+| 409 | REVISION_CONFLICT / MODEL_MISMATCH | 导入冲突或向量空间不兼容 |
+| 413 / 415 | FILE_TOO_LARGE / UNSUPPORTED_TYPE | 超限或格式不支持 |
+| 503 | DEPENDENCY_UNAVAILABLE | 所需能力未配置、被关闭或服务不可用 |
+| 504 | UPSTREAM_TIMEOUT | 上游超时且无法形成有效报告 |

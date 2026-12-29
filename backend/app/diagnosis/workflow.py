@@ -1,0 +1,219 @@
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime
+from time import perf_counter
+from typing import Literal, TypedDict
+
+from langgraph.errors import NodeCancelledError
+from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import Runtime
+from langsmith import tracing_context
+from pydantic import BaseModel, ConfigDict
+from pydantic.alias_generators import to_camel
+
+from app.diagnosis.report import Candidate, Citation, StopReason, VerifiedReport, finalize
+from app.tools.executor import ToolCall, ToolExecutor, ToolReply
+from app.tools.observations import (
+    LogData, LogQuery, Observation, Query, QueueData, QueueQuery, ServiceData, ServiceQuery,
+)
+
+
+@dataclass(frozen=True)
+class ToolMessage:
+    reply: ToolReply
+    query: Query | None
+    data: QueueData | ServiceData | LogData | None
+
+
+@dataclass(frozen=True)
+class ModelInput:
+    question: str
+    documents: tuple[Citation, ...]
+    tools: dict[str, dict]
+    messages: tuple[ToolMessage, ...]
+
+
+type Decision = ToolCall | tuple[ToolCall, ...] | Candidate | dict[str, object]
+type Model = Callable[[ModelInput], Awaitable[Decision]]
+type Retriever = Callable[[str], Awaitable[list[Citation]]]
+
+
+class DiagnosisState(TypedDict, total=False):
+    question: str
+    documents: list[Citation]
+    observations: dict[str, Observation]
+    messages: tuple[ToolMessage, ...]
+    pending: tuple[ToolCall, ...]
+    candidate: object
+    model_calls: int
+    tool_attempts: int
+    deadline: float
+    stop_reason: StopReason
+    report: VerifiedReport
+    steps: tuple[str, ...]
+    elapsed_ms: int
+
+
+class Usage(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, validate_by_name=True)
+    model_calls: int
+    tool_attempts: int
+    elapsed_ms: int
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class DiagnosisData(VerifiedReport):
+    mode: Literal["REPLAY"] = "REPLAY"
+    case_id: str
+    usage: Usage
+
+
+def diagnosis_data(case_id: str, state: DiagnosisState) -> DiagnosisData:
+    """只在图执行结束后附上回放标签和用量，HTTP 与离线评测共用。"""
+    return DiagnosisData(
+        **state["report"].model_dump(), case_id=case_id,
+        usage=Usage(model_calls=state["model_calls"], tool_attempts=state["tool_attempts"],
+                    elapsed_ms=state["elapsed_ms"]),
+    )
+
+
+@dataclass(frozen=True)
+class _Context:
+    model: Model
+    search: Retriever
+    executor: ToolExecutor
+    clock: Callable[[], datetime]
+    window: int
+    disconnected: Callable[[], Awaitable[bool]] | None
+
+    async def check_connection(self) -> None:
+        if self.disconnected and await self.disconnected():
+            raise asyncio.CancelledError
+
+
+async def retrieve(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
+    ctx = runtime.context
+    await ctx.check_connection()
+    try:
+        async with asyncio.timeout(ctx.executor.remaining()):
+            documents = await ctx.search(state["question"])
+    except TimeoutError:
+        return {"steps": ("retrieve",), "stop_reason": "TIMEOUT"}
+    return {"steps": ("retrieve",), "documents": documents}
+
+
+def _model_input(state: DiagnosisState, window: int) -> ModelInput:
+    # 显式组装可见字段，不向模型传入图状态、回放源或调用方标签。
+    tools = {}
+    if state["tool_attempts"] < ToolExecutor.MAX_ATTEMPTS:
+        tools = {q.tool: q.model_json_schema() for q in (QueueQuery, ServiceQuery, LogQuery)}
+        tools[LogQuery.tool]["properties"]["windowMinutes"]["maximum"] = window
+    return ModelInput(
+        state["question"], tuple(doc.model_copy() for doc in state["documents"]),
+        tools, state["messages"],
+    )
+
+
+async def decide(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
+    ctx = runtime.context
+    await ctx.check_connection()
+    executor = ctx.executor
+    inputs = _model_input(state, ctx.window)
+    if not executor.begin_model_call():
+        return {"stop_reason": "LIMIT" if executor.remaining() else "TIMEOUT"}
+    update = {"model_calls": executor.model_calls, "steps": (*state["steps"], "decide")}
+    try:
+        async with asyncio.timeout(executor.remaining()):
+            result = await ctx.model(inputs)
+    except TimeoutError:
+        return {**update, "stop_reason": "TIMEOUT"}
+    if not executor.remaining():
+        return {**update, "stop_reason": "TIMEOUT"}
+    if isinstance(result, ToolCall):
+        result = (result,)
+    if isinstance(result, (tuple, list)):
+        if not result or not all(isinstance(call, ToolCall) for call in result):
+            return {**update, "stop_reason": "INVALID_EVIDENCE"}
+        # 第四次尝试后仍可生成最终报告，但不能再进入 observe。
+        if executor.tool_attempts >= executor.MAX_ATTEMPTS:
+            return {**update, "stop_reason": "LIMIT"}
+        return {**update, "pending": tuple(result)}
+    return {**update, "candidate": result, "pending": ()}
+
+
+async def observe(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
+    ctx = runtime.context
+    await ctx.check_connection()
+    executor = ctx.executor
+    replies = await executor.execute(*state["pending"])
+    messages = []
+    for reply in replies:
+        item = executor.evidence.get(reply.evidence_id) if reply.evidence_id else None
+        messages.append(ToolMessage(
+            reply, item.query if item else None,
+            item.data if item and item.status == "OK" else None,
+        ))
+    # LangGraph 默认覆盖字段。只在这里追加新回执，证据按编号取完整快照。
+    return {
+        "steps": (*state["steps"], "observe"), "pending": (),
+        "messages": (*state["messages"], *messages),
+        "observations": dict(executor.evidence), "tool_attempts": executor.tool_attempts,
+        "stop_reason": replies[-1].reason or "FINAL",
+    }
+
+
+async def finish(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
+    ctx = runtime.context
+    reason = state["stop_reason"] if ctx.executor.remaining() else "TIMEOUT"
+    report = finalize(state.get("candidate"), state["documents"], state["observations"],
+                      now=ctx.clock(), stop_reason=reason)
+    return {"steps": (*state["steps"], "finalize"), "report": report,
+            "stop_reason": report.stop_reason}
+
+
+def _next_decision(state: DiagnosisState) -> str:
+    return "decide" if state["stop_reason"] == "FINAL" else "finalize"
+
+
+def _compile():
+    graph = StateGraph(DiagnosisState, context_schema=_Context)
+    graph.add_node("retrieve", retrieve)
+    graph.add_node("decide", decide)
+    graph.add_node("observe", observe)
+    graph.add_node("finalize", finish)
+    graph.add_edge(START, "retrieve")
+    graph.add_conditional_edges("retrieve", _next_decision, ["decide", "finalize"])
+    graph.add_conditional_edges("decide", lambda s: "observe" if s["pending"] else "finalize",
+                                ["observe", "finalize"])
+    graph.add_conditional_edges("observe", _next_decision, ["decide", "finalize"])
+    graph.add_edge("finalize", END)
+    return graph.compile()
+
+
+_GRAPH = _compile()
+
+
+async def diagnose(
+    question: str, *, model: Model, search: Retriever,
+    read: Callable[[Query], Awaitable[Observation]], clock: Callable[[], datetime],
+    window_minutes: int = 5, disconnected: Callable[[], Awaitable[bool]] | None = None,
+) -> DiagnosisState:
+    start = perf_counter()
+    executor = ToolExecutor(read, clock=clock, window_minutes=window_minutes)
+    ctx = _Context(model, search, executor, clock, window_minutes, disconnected)
+    initial: DiagnosisState = {
+        "question": question, "documents": [], "observations": {}, "messages": (),
+        "pending": (), "model_calls": 0, "tool_attempts": 0,
+        "deadline": executor.deadline, "stop_reason": "FINAL",
+    }
+    # 回放和本地诊断都不向外部追踪服务上传状态。
+    with tracing_context(enabled=False, parent=False):
+        try:
+            result = await _GRAPH.ainvoke(initial, context=ctx, config={"recursion_limit": 16})
+        except NodeCancelledError as exc:
+            # LangGraph 将节点主动报告的断连包装为节点错误，调用方仍需收到取消。
+            raise asyncio.CancelledError from exc
+    result["elapsed_ms"] = round((perf_counter() - start) * 1000)
+    return result

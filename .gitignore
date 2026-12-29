@@ -1,0 +1,85 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.cache/
+.uv-cache/
+.tox/
+.nox/
+venv/
+
+# 前端依赖和缓存，保留各包管理器的锁文件
+node_modules/
+.npm/
+.pnpm-store/
+.vite/
+.next/
+*.tsbuildinfo
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# 环境变量
+.env
+.env.*
+.envrc
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+.npmrc
+.pypirc
+.netrc
+secrets/
+secrets.json
+secrets.toml
+secrets.yaml
+secrets.yml
+credentials.json
+*.local.toml
+*.local.yaml
+*.local.yml
+*.local.json
+
+# 构建产物
+dist/
+build/
+*.egg-info/
+
+# 测试、回放报告和本地数据
+.coverage
+.coverage.*
+htmlcov/
+coverage/
+test-results/
+playwright-report/
+junit.xml
+replay.json
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.tmp
+*.temp
+*.swp
+*~
+tmp/
+.tmp/
+
+# 日志与真实观测
+logs/
+*.log
+*.log.*
+observations/

@@ -1,0 +1,86 @@
+# OpsPilot · 智能运维故障诊断助手（Python）
+
+> **当前进度**　已实现 `GET /api/status`、`POST /api/diagnoses` 的回放路径及 LangGraph 离线诊断流程。普通启动不注入模型替身，缺少模型或检索器时诊断返回 503，状态接口仍然可用。LIVE 未开放。
+
+用户问「最近五分钟，为什么我的提交一直显示 QUEUED？」。OpsPilot 会先查阅判题手册，再按需读取队列、服务状态或脱敏日志，给出有出处的判断。证据不够时，报告应说明还缺什么。
+
+| 观察到的现象 | 应给出的判断 |
+|---|---|
+| 消息积压、消费者为 0、Worker 已停止 | 当前消费中断，优先核实 Worker 停止原因 |
+| 队列为空、消费者在线、投递器关闭、日志确认新任务已受理 | 优先排查任务投递环节 |
+| 只有「排队很久」一句描述，运行数据无法获取 | 列出可能原因和待查项，保留不确定性 |
+
+## 从这里开始
+
+使用 Python 3.12 和 uv。在仓库根目录的 PowerShell 中执行
+
+```powershell
+uv sync --directory backend --locked
+uv run --directory backend uvicorn app.main:app --host 127.0.0.1 --port 8091
+```
+
+如果工作目录已经是 `backend/`，使用下面的命令安装依赖、运行测试和启动服务
+
+```powershell
+uv sync --locked
+uv run pytest -q
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8091
+```
+
+在另一个终端执行 `Invoke-RestMethod http://127.0.0.1:8091/api/status`。正常响应为 HTTP 200，`data.status` 为 `UP`，每次请求的 `requestId` 不同。这里只检查应用进程。若端口占用，启动和请求时都换成同一个空闲端口。按 Ctrl+C 停止服务。
+
+PyCharm 使用 **Python 模块** 运行配置，模块名填 `uvicorn`，参数填 `app.main:app --host 127.0.0.1 --port 8091`，工作目录选仓库的 `backend`，解释器选 `backend\.venv\Scripts\python.exe`。直接从根目录启动时缺少 `--directory backend` 可能导致找不到 `app`。
+
+## 工作清单
+
+| 业务能力 | 完成条件 | 状态 |
+|---|---|---|
+| 应用骨架 | 无外部服务可启动，状态接口及测试通过 | 已通过 TestClient 与两种入口的本机 HTTP 验证 |
+| 文档入库 | 文档重复导入不产生重复片段，失败保留旧版 | 已验证规范化、摘要和分块，尚未入库 |
+| 检索与问答 | 能定位来源，比较语义、关键词与混合召回 | 已验证离线 BM25 和 RRF 算法，尚未接入向量、检索接口和问答 |
+| 工具与诊断 | 相同排队现象下区分原因，证据不足时停止 | 已接通 LangGraph、只读回放和报告核验，真实模型待接入 |
+| 回放与效果验证 | 对照固定用例，留下可重跑的报告和失败样本 | R01～R08 离线自动检查 8/8 通过，语义复核及真实模型评测待做 |
+
+## 离线验证
+
+从仓库根目录在 Windows PowerShell 运行全部场景并生成报告
+
+```powershell
+Set-Location backend
+uv sync --locked
+uv run pytest -q
+uv run python -m evals.replay --all --json build/replay.json
+```
+
+本次共 107 项测试通过。8 例共调用模型替身 23 次、只读工具 15 次。R01、R02、R07 有证据支持判断，其余 5 例保留不确定性。报告写入已忽略的 `backend/build/`，自动检查未通过时退出码为 1。见[八组回放记录](docs/evaluation.md#八组离线回放)。
+
+在 `backend/` 执行 `uv run python -m evals.replay --cases R01 R02 R03`。命令显式注入模型替身和回放工具，无需启动 HTTP 服务。R01 实测经过 `retrieve → decide → observe → decide → observe → decide → finalize`，调用模型替身 3 次、工具 2 次。R02 查询投递器和受理事件，R03 将队列超时保留为未知。
+
+在 `backend/` 执行 `uv run pytest -q tests/test_chunking.py tests/test_ranking.py`。手册测试只读取 [queue-runbook.md](examples/queue-runbook.md)。默认切出 6 段，以片段序号作为本次测试的 ID，仅对正文分词。查询 `PENDING`、`消费者为零`、`沙箱连接错误`，首条命中依次为投递环节、消费环节、执行与恢复。口语问法「交了题一直在等」与正文没有共同分词，BM25 未命中。RRF 使用固定排名核对公式，尚未测量真实向量召回效果。
+
+在 `backend/` 单独验证 P04～P06 的回放、执行器和报告核验
+
+```powershell
+uv run pytest -q tests/test_replay.py tests/test_executor.py tests/test_finalize.py
+```
+
+测试显式指定工具请求和候选主张。回放时钟固定为 `2027-01-20T08:00:00Z`，只有 5 分钟窗口有样例日志计数。R01 的队列积压、无消费者和 Worker 停止能支持消费中断。将消费者数改为 1，或在引用中加入不存在的 `T99`，同一主张会被拒绝。详见[证据核验规则](docs/retrieval-and-agent.md#离线回放和报告核验)。
+
+## 文档索引
+
+| 文档 | 解决的问题 |
+|---|---|
+| [AGENTS.md](AGENTS.md) | Codex 每次改代码应遵循哪些边界 |
+| [architecture.md](docs/architecture.md) | 应用如何分层，哪些数据从哪里来 |
+| [project-conventions.md](docs/project-conventions.md) | 工程结构、配置、权限与测试约定 |
+| [api.md](docs/api.md) | HTTP 请求、返回值、事件和错误处理 |
+| [database-design.md](docs/database-design.md) | PostgreSQL 表、向量维度与覆盖导入 |
+| [retrieval-and-agent.md](docs/retrieval-and-agent.md) | BM25、RRF、重排、工具调用和停止条件 |
+| [evaluation.md](docs/evaluation.md) | 如何搭建题集、做对照并解释失败 |
+| [development.md](docs/development.md) | 48 小时预算、提交顺序与 Codex 启动任务 |
+| [queue-runbook.md](examples/queue-runbook.md) | 可以直接导入的首篇排障手册 |
+| [replay-cases.md](examples/replay-cases.md) | 给测试使用的模拟观测与预期结果，禁止导入知识库 |
+
+## 技术路线
+
+Python 3.12、FastAPI、Pydantic、PostgreSQL + pgvector。用 LangChain 的模型与消息接口对接供应商，通过 LangGraph 编排诊断流程。uv 管理依赖，pytest 验收。前期用 HTTP 客户端和自动化测试验收。核心链路稳定后可加 Vue 3 单页。优先把检索证据、模型选用的工具和最终结论放在同一屏，便于定位错误。
