@@ -40,6 +40,24 @@ async def search_runbook(question: str) -> list[Citation]:
     ]
 
 
+def propose(inputs: ModelInput) -> Candidate:
+    """三种采集方式共用同一替身。只提议，证据是否充分仍由终审判定。"""
+    claim, anchor = "INSUFFICIENT", ""
+    for message in inputs.messages:
+        data = message.data
+        if isinstance(data, ServiceData) and message.query.service == "worker" and data.state == "STOPPED":
+            claim, anchor = "CONSUMPTION_INTERRUPTED", "消费者为零"
+            break
+        if isinstance(data, LogData) and data.count:
+            if data.event == "accepted":
+                claim, anchor = "DISPATCHER_DISABLED", "投递器开关"
+            if data.event == "sandbox_connection_failed":
+                claim, anchor = "SANDBOX_UNAVAILABLE", "沙箱连接错误"
+    docs = [d.id for d in inputs.documents if anchor and anchor in d.excerpt]
+    refs = [m.reply.evidence_id for m in inputs.messages if m.data and m.reply.evidence_id]
+    return Candidate(claim=claim, evidenceIds=docs[:1] + refs)
+
+
 async def offline_model(inputs: ModelInput) -> Decision:
     history = inputs.messages
     call_id = f"call-{len(history) + 1}"
@@ -47,11 +65,6 @@ async def offline_model(inputs: ModelInput) -> Decision:
     def logs(service: str) -> ToolCall:
         window = inputs.tools["queryLogs"]["properties"]["windowMinutes"]["maximum"]
         return ToolCall(call_id, "queryLogs", {"service": service, "windowMinutes": window})
-
-    def propose(claim: str, anchor: str = "") -> Candidate:
-        docs = [d.id for d in inputs.documents if anchor and anchor in d.excerpt]
-        refs = [m.reply.evidence_id for m in history if m.reply.evidence_id]
-        return Candidate(claim=claim, evidenceIds=docs[:1] + refs)
 
     if not history:
         if "沙箱" in inputs.question:
@@ -62,21 +75,14 @@ async def offline_model(inputs: ModelInput) -> Decision:
 
     last = history[-1]
     if last.reply.status != "OK":
-        return propose("INSUFFICIENT")
+        return propose(inputs)
     data = last.data
     if isinstance(data, QueueData):
         service = "worker" if data.consumers == 0 else "backend"
         return ToolCall(call_id, "getServiceStatus", {"service": service})
     if isinstance(data, ServiceData):
-        if last.query.service == "worker" and data.state == "STOPPED":
-            return propose("CONSUMPTION_INTERRUPTED", "消费者为零")
         if last.query.service == "backend":
             return logs("backend")
         if last.query.service == "sandbox":
             return logs("worker")
-    if isinstance(data, LogData) and data.count:
-        if data.event == "accepted":
-            return propose("DISPATCHER_DISABLED", "投递器开关")
-        if data.event == "sandbox_connection_failed":
-            return propose("SANDBOX_UNAVAILABLE", "沙箱连接错误")
-    return propose("INSUFFICIENT")
+    return propose(inputs)

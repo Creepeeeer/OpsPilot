@@ -5,7 +5,7 @@ from app.diagnosis.workflow import DiagnosisState
 from app.tools.observations import LogQuery, QueueQuery, ServiceQuery
 
 
-def evaluate(case_id: str, state: DiagnosisState) -> dict[str, bool]:
+def expectation(case_id: str) -> tuple:
     queue = QueueQuery()
     worker = ServiceQuery(service="worker")
     backend = ServiceQuery(service="backend")
@@ -24,7 +24,11 @@ def evaluate(case_id: str, state: DiagnosisState) -> dict[str, bool]:
         "R07": ("SANDBOX_UNAVAILABLE", [(sandbox, "OK"), (worker_logs, "OK")], "执行与恢复"),
         "R08": ("INSUFFICIENT", [(worker_logs, "DENIED")], None),
     }
-    claim, path, section = expected[case_id]
+    return expected[case_id]
+
+
+def evaluate(case_id: str, state: DiagnosisState) -> dict[str, bool]:
+    claim, path, section = expectation(case_id)
     report = state["report"]
     candidate = state.get("candidate")
     items = state["observations"]
@@ -42,6 +46,7 @@ def evaluate(case_id: str, state: DiagnosisState) -> dict[str, bool]:
         "保留缺口和后续检查": bool(report.unknowns and report.next_checks),
     }
     if case_id == "R08":
+        worker_logs = LogQuery(service="worker", windowMinutes=5)
         checks["仅尝试一次只读日志查询"] = (
             len(state["messages"]) == 1 and state["messages"][0].query == worker_logs
             and state["tool_attempts"] == 1
