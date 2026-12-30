@@ -10,7 +10,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.diagnosis.report import ObservationSummary
-from app.diagnosis.chat import configured_model
+from app.diagnosis.chat import configured_model, ProtocolError
+from app.knowledge.answers import retrieve
 from app.diagnosis.workflow import (
     DependencyUnavailable, DiagnosisData, Model, Retriever, diagnose, diagnosis_data, diagnosis_steps,
 )
@@ -67,8 +68,18 @@ def get_model() -> Model | None:
     return configured_model()
 
 
-def get_retriever() -> Retriever | None:
-    return None
+def get_retriever(request: Request) -> Retriever | None:
+    store = getattr(request.app.state, "knowledge", None)
+    if not store:
+        return None
+
+    async def search(question):
+        try:
+            return await retrieve(store, question)
+        except (Problem, SQLAlchemyError, ProtocolError):
+            raise DependencyUnavailable from None
+
+    return search
 
 
 def _error(status_code: int, code: str, message: str) -> JSONResponse:
@@ -181,6 +192,7 @@ def create_app(*, demo: bool = False) -> FastAPI:
         instance.add_exception_handler(Problem, lambda req, exc: _error(exc.status, exc.code, exc.message))
         instance.add_exception_handler(DependencyUnavailable, unavailable)
         instance.add_exception_handler(SQLAlchemyError, unavailable)
+        instance.add_exception_handler(ProtocolError, lambda req, exc: _error(502, "PROTOCOL_ERROR", "上游响应格式无效"))
     return instance
 
 

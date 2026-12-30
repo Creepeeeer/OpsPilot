@@ -1,0 +1,55 @@
+import json
+from unittest.mock import AsyncMock
+
+import pytest
+from langchain_core.messages import AIMessage
+
+from app.diagnosis.chat import DependencyUnavailable, ProtocolError
+from app.knowledge.answers import answer
+from app.knowledge.store import Problem
+from evals.offline import search_runbook
+from tests.test_chat import chat_stub
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.mark.parametrize("question,anchor", [
+    ("PENDING 是否说明发布失败","发布成功后"),
+    ("有消费者但 ready 上升是否证明 Worker 挂了","单次积压"),
+    ("具体是哪位开发者关闭了服务",""),
+])
+async def test_manual_only(question,anchor):
+    docs = await search_runbook(question)
+
+    async def choose(messages):
+        visible = json.loads(messages[1].content)["documents"]
+        ids = [d["id"] for d in visible if anchor and anchor in d["excerpt"]]
+        return AIMessage(content=json.dumps({"answer":"测试摘录","citations":ids}))
+
+    chat = chat_stub(side_effect=choose)
+    data = await answer(question, docs, chat)
+    assert bool(data["citations"]) == bool(anchor)
+    if anchor:
+        assert anchor in data["citations"][0].excerpt
+    else:
+        assert data["status"] == "INSUFFICIENT"
+    chat.bind_tools.assert_not_called()
+
+
+async def test_empty_unknown_and_injection():
+    docs = await search_runbook("PENDING")
+    assert (await answer("x",[],None))["status"] == "INSUFFICIENT"
+    with pytest.raises(DependencyUnavailable):
+        await answer("x",docs,None)
+    chat = chat_stub(return_value=AIMessage(content='{"answer":"x","citations":["D99"]}'))
+    with pytest.raises(Problem, match="INVALID_EVIDENCE"):
+        await answer("重启",docs+docs,chat)
+    payload = json.loads(chat.ainvoke.await_args.args[0][1].content)
+    assert len(payload["documents"]) == len(docs)
+    chat.bind_tools.assert_not_called()
+    chat.ainvoke = AsyncMock(return_value=AIMessage(content="",tool_calls=[{"id":"x","name":"restart","args":{}}]))
+    with pytest.raises(ProtocolError):
+        await answer("导出日志",docs,chat)
+    chat.ainvoke = AsyncMock(side_effect=TimeoutError)
+    with pytest.raises(DependencyUnavailable):
+        await answer("x",docs,chat)

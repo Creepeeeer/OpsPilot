@@ -31,6 +31,7 @@ class Citation(BaseModel):
     revision: int
     chunk_id: str
     source_key: str
+    title: str | None = Field(default=None, exclude_if=lambda value: value is None)
     section_path: str
     excerpt: str
 

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Form, Path, Query, Request, Response, Up
 from app.diagnosis.chat import DependencyUnavailable
 from app.knowledge.store import Knowledge, Problem
 from app.knowledge.search import Search, search
+from app.knowledge.answers import Question, answer, retrieve as citations
 
 router = APIRouter()
 MAX_BYTES = 1024 * 1024
@@ -24,6 +25,12 @@ Store = Annotated[Knowledge, Depends(knowledge)]
 
 def ok(data):
     return {"code": "OK", "message": "ok", "requestId": str(uuid4()), "data": data}
+
+
+@router.post("/api/answers")
+async def ask(store: Store, body: Question, request: Request):
+    docs = await citations(store, body.question)
+    return ok(await answer(body.question, docs, getattr(request.app.state, "chat", None)))
 
 
 @router.post("/api/retrieval/search")

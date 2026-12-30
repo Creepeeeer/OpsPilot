@@ -72,6 +72,8 @@ B 未采集沙箱状态和 Worker 日志，因此 R07 无法确认。A 无从判
 
 ## 口语漏召与扩展实验
 
+P12 复验在 backend 执行 `uv run python -m evals.retrieval --strategy default`。dev、held、synthetic 三组 Top1 分别为 .80、.70、.70，MRR@5 为 .90、.80、.85。“卡了半天谁来收回任务”仍漏召。每组只有 10 道有答案题，默认语料仅 14 块，较大的 K 容易掩盖首位错误。运行 `uv run pytest -q tests/test_answers.py` 验证问答引用、越权和空证据，`uv run python -m evals.replay --all` 另验诊断。二者共享文档快照，只有诊断能按授权使用请求内工具观测。向量数据库排序测试使用合成数据，真实向量、混合检索质量与回答措辞仍待独立评测。
+
 在 backend 运行 `uv run python -m evals.retrieval --inspect --strategy compare`，加 `--split synthetic` 只对照新编题。也可单跑 default 或 rewrite。原 baseline 四项参数和标签不变。已看过的 held 只用于复盘。
 
 “卡了半天谁来收回任务”切为 卡了、了半、半天、天谁、谁来、来收、收回、回任、任务。前五名投递环节、投递环节统计、沙箱镜像、报表投递、手册引言只命中“任务”。执行与恢复一节使用“回收”，未进入候选。另一题“有消费者但 ready 在上升，是不是 Worker 挂了”在 120 字符分块时，前两块都来自消费环节，含“吞吐”的第二块被章节去重排除。

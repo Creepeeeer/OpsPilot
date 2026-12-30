@@ -73,6 +73,8 @@ query 去空白后 1～1000 字符。strategy 支持 VECTOR、BM25、HYBRID，�
 
 若没有可支持回答的文档，返回 `INSUFFICIENT` 和空引用，说明缺口。纯问答不查询运行状态。
 
+普通问答与诊断的检索在配置 Embedding 后使用 HYBRID，仅配置数据库时使用 BM25。有材料但无聊天能力返回 503。引用仅从去重后的本次材料中解析，虚构编号返回 502 INVALID_EVIDENCE，非法模型协议返回 502 PROTOCOL_ERROR。
+
 ### 故障诊断
 
 演示 `GET /api/demo` 返回数据集级 `data.logWindows: [5]`。1～15 分钟窗口只约束日志。R02 在 5 分钟可见 12 条受理记录，改为 1 分钟日志为 UNAVAILABLE，保留空队列、1 个消费者和投递开关关闭的快照，无法确认这段时间的受理与投递故障。
