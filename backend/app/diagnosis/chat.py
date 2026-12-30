@@ -3,6 +3,8 @@
 import json
 import os
 import re
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import httpx
@@ -11,7 +13,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langsmith import tracing_context
 from pydantic import ValidationError
 
-from app.diagnosis.report import Candidate
+from app.diagnosis.report import Candidate, Citation
 from app.tools.executor import ToolCall
 
 if TYPE_CHECKING:
@@ -76,21 +78,62 @@ def parse_reply(message: BaseMessage, used: set[str]) -> Candidate | ToolCall | 
         raise ProtocolError from None
 
 
+@dataclass
+class Request:
+    messages: list[BaseMessage]
+    tools: list[dict]
+    documents: list[Citation]
+    before: int
+    after: int
+
+
+def estimate(messages: list[BaseMessage], tools: list[dict]) -> int:
+    # 默认以序列化字节数作本地估算，不将其当作供应商返回的用量。
+    data = [m.model_dump(include={"type", "content", "tool_calls", "tool_call_id"}) for m in messages]
+    return len(json.dumps([data, tools], ensure_ascii=False).encode())
+
+
 class DiagnosisChat:
-    def __init__(self, chat: BaseChatModel):
+    def __init__(self, chat: BaseChatModel, *, limit: int = 16384, reserve: int = 1024,
+                 count: Callable = estimate):
+        if not 0 <= reserve < limit:
+            raise ValueError("输出预留必须小于上下文上限")
         self.chat = chat
+        self.limit, self.reserve, self.count = limit, reserve, count
+
+    def prepare(self, inputs: "ModelInput") -> Request | None:
+        before = self.count(*request_parts(inputs))
+        # 只裁掉低排名完整片段，保留原始编号和所有工具往返，避免孤立回执。
+        seen = set()
+        docs = []
+        for doc in inputs.documents:
+            if doc.excerpt not in seen:
+                docs.append(doc)
+                seen.add(doc.excerpt)
+        while True:
+            messages, tools = request_parts(replace(inputs, documents=tuple(docs)))
+            size = self.count(messages, tools)
+            if size + self.reserve <= self.limit:
+                return Request(messages, tools, docs, before, size)
+            if not docs:
+                return None
+            docs.pop()
 
     async def __call__(self, inputs: "ModelInput"):
-        messages, tools = request_parts(inputs)
+        request = self.prepare(inputs)
+        if request is None:
+            raise ProtocolError
+        return parse_reply(await self.invoke(request), {item.reply.call_id for item in inputs.messages})
+
+    async def invoke(self, request: Request) -> BaseMessage:
         try:
             with tracing_context(enabled=False, parent=False):
-                bound = self.chat.bind_tools(tools) if tools else self.chat
-                message = await bound.ainvoke(messages)
+                bound = self.chat.bind_tools(request.tools) if request.tools else self.chat
+                return await bound.ainvoke(request.messages)
         except httpx.TimeoutException:
             raise TimeoutError from None
         except httpx.HTTPError:
             raise DependencyUnavailable from None
-        return parse_reply(message, {item.reply.call_id for item in inputs.messages})
 
 
 def configured_model(chat: BaseChatModel | None = None) -> DiagnosisChat | None:

@@ -104,3 +104,7 @@ export async function diagnose(input: Input, signal: AbortSignal, onStep: (s: St
 export function duration(ms?: number | null) {
   return ms == null ? '未知' : ms + ' ms'
 }
+
+export function tokens(usage: Report['usage']) {
+  return [usage.inputTokens, usage.outputTokens].map(n => n ?? '未知').join(' / ')
+}

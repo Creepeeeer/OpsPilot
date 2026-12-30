@@ -5,7 +5,7 @@ import {
   History, ListChecks, Play, RotateCcw, Settings2, SquareTerminal, Timer, Unplug,
   Pin, Columns2, X, Square, Check,
 } from '@lucide/vue'
-import { capabilities, diagnose, duration, type Result, type Scenario, type Step } from './api'
+import { capabilities, diagnose, duration, tokens, type Result, type Scenario, type Step } from './api'
 import Evidence from './Evidence.vue'
 import Comparison from './Comparison.vue'
 
@@ -170,7 +170,7 @@ async function start() {
               <span><Timer/>{{ duration(report.usage.elapsedMs) }}</span>
               <span>模型 {{ report.usage.modelCalls }} 次</span>
               <span>工具 {{ report.usage.toolAttempts }} 次</span>
-              <span>Token 入 / 出 {{ report.usage.inputTokens ?? '未知' }} / {{ report.usage.outputTokens ?? '未知' }}</span>
+              <span>Token 入 / 出 {{ tokens(report.usage) }}</span>
               <code>{{ report.stopReason }}</code>
             </footer>
           </template>

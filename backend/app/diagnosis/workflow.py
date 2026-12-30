@@ -14,7 +14,7 @@ from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
-from app.diagnosis.chat import DependencyUnavailable, DiagnosisChat, ProtocolError
+from app.diagnosis.chat import DependencyUnavailable, DiagnosisChat, ProtocolError, parse_reply
 from app.diagnosis.report import Candidate, Citation, StopReason, VerifiedReport, finalize
 from app.tools.executor import ToolCall, ToolExecutor, ToolReply
 from app.tools.observations import (
@@ -58,6 +58,8 @@ class DiagnosisState(TypedDict, total=False):
     steps: tuple[str, ...]
     elapsed_ms: int
     observation_ms: int
+    input_tokens: int | None
+    output_tokens: int | None
 
 
 class Usage(BaseModel):
@@ -80,7 +82,8 @@ def diagnosis_data(case_id: str, state: DiagnosisState) -> DiagnosisData:
     return DiagnosisData(
         **state["report"].model_dump(), case_id=case_id,
         usage=Usage(model_calls=state["model_calls"], tool_attempts=state["tool_attempts"],
-                    elapsed_ms=state["elapsed_ms"]),
+                    elapsed_ms=state["elapsed_ms"], input_tokens=state.get("input_tokens"),
+                    output_tokens=state.get("output_tokens")),
     )
 
 
@@ -132,12 +135,31 @@ async def decide(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
     await ctx.check_connection()
     executor = ctx.executor
     inputs = _model_input(state, ctx.window)
+    request = None
+    if isinstance(ctx.model, DiagnosisChat):
+        request = ctx.model.prepare(inputs)
+        if request is None:
+            return {"stop_reason": "LIMIT"}
     if not executor.begin_model_call():
         return {"stop_reason": "LIMIT" if executor.remaining() else "TIMEOUT"}
     update = {"model_calls": executor.model_calls, "steps": (*state["steps"], "decide")}
     try:
         async with asyncio.timeout(executor.remaining()):
-            result = await ctx.model(inputs)
+            if request is None:
+                result = await ctx.model(inputs)
+            else:
+                # 只有本次展示的文档可进入终审。每次实际调用只在这个节点计一次。
+                update.update(documents=request.documents, input_tokens=None, output_tokens=None)
+                reply = await ctx.model.invoke(request)
+                usage = getattr(reply, "usage_metadata", None) or getattr(reply, "response_metadata", {}).get("token_usage")
+                if not isinstance(usage, dict):
+                    usage = {}
+                for key, alias in (("input_tokens", "prompt_tokens"), ("output_tokens", "completion_tokens")):
+                    previous = state.get(key, 0)
+                    value = usage.get(key, usage.get(alias))
+                    if previous is not None and type(value) is int and value >= 0:
+                        update[key] = previous + value
+                result = parse_reply(reply, {m.reply.call_id for m in inputs.messages})
     except ProtocolError:
         return {**update, "stop_reason": "INVALID_EVIDENCE"}
     except TimeoutError:

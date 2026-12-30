@@ -1,7 +1,7 @@
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { expect, test, vi } from 'vitest'
-import { capabilities, duration, observationTime, type Report } from './api'
+import { capabilities, duration, observationTime, tokens, type Report } from './api'
 import Evidence from './Evidence.vue'
 
 test('时间来源可缺省，本地读取不标成采样', () => {
@@ -16,6 +16,7 @@ test('空状态、未知耗时和真实零值', async () => {
   expect(await renderToString(createSSRApp(Evidence))).toContain('等待采集证据')
   expect(duration(null)).toBe('未知')
   expect(duration(0)).toBe('0 ms')
+  expect(tokens({ modelCalls: 1, toolAttempts: 0, elapsedMs: 0, inputTokens: 0, outputTokens: null })).toBe('0 / 未知')
 })
 
 test('工具与摘录仅以文本渲染', async () => {
