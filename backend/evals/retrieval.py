@@ -177,7 +177,19 @@ if __name__ == "__main__":
     parser.add_argument("--split", choices=QUESTIONS, default=None)
     parser.add_argument("--strategy", choices=["baseline", "default", "rewrite", "compare"], default="baseline")
     parser.add_argument("--inspect", action="store_true")
+    parser.add_argument("--layers", choices=["all", "bm25", "rewrite", "vector", "hybrid"])
+    parser.add_argument("--limit", type=int, choices=[120, 600])
     args = parser.parse_args()
+    if args.limit and not args.layers:
+        parser.error("--limit 仅用于 --layers")
+    if args.layers:
+        if args.inspect or args.strategy != "baseline":
+            parser.error("--layers 单独运行，请勿混用 --inspect 或 --strategy")
+        import asyncio
+        from evals.layers import compare
+
+        asyncio.run(compare([args.split] if args.split else QUESTIONS, args.limit or 600, args.layers))
+        raise SystemExit
     if args.inspect:
         print(inspect_miss(QUESTIONS["held"][1], 600))
         print(inspect_miss(QUESTIONS["dev"][8], 120))
