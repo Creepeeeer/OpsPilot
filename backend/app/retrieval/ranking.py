@@ -45,7 +45,7 @@ def _rank(scores: Mapping[int, float]) -> list[tuple[int, float]]:
     return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
 
 
-def bm25(index: BM25Index, query: str) -> list[tuple[int, float]]:
+def bm25(index: BM25Index, query: str, *, details: dict[int, list[dict]] | None = None) -> list[tuple[int, float]]:
     if not index.avg_length:
         return []
     k1, b = 1.2, 0.75
@@ -58,8 +58,12 @@ def bm25(index: BM25Index, query: str) -> list[tuple[int, float]]:
         idf = log1p((n - df + 0.5) / (df + 0.5))
         for chunk_id, tf in hits.items():
             length_ratio = index.lengths[chunk_id] / index.avg_length
-            part = idf * tf * (k1 + 1) / (tf + k1 * (1 - b + b * length_ratio))
+            norm = k1 * (1 - b + b * length_ratio)
+            part = idf * tf * (k1 + 1) / (tf + norm)
             scores[chunk_id] = scores.get(chunk_id, 0.0) + part
+            if details is not None:
+                details.setdefault(chunk_id, []).append(
+                    {"term": term, "tf": tf, "df": df, "idf": idf, "norm": norm, "score": part})
     return _rank(scores)
 
 

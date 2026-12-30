@@ -29,13 +29,16 @@ def load_runbook() -> tuple[list[Chunk], BM25Index, str]:
     return chunks, index, content_hash(text)
 
 
+def citation(chunk: Chunk, rank: int) -> Citation:
+    return Citation(id=f"D{rank}", document_id="1", revision=1, chunk_id=str(chunk.ordinal + 1),
+                    source_key="creepoj-queue", section_path=chunk.section_path, excerpt=chunk.body)
+
+
 async def search_runbook(question: str) -> list[Citation]:
     chunks, index, _ = await asyncio.to_thread(load_runbook)
     # 样例只有六段。保留真实正分排名，不按题目补齐或替换章节。
     return [
-        Citation(id=f"D{rank}", document_id="1", revision=1, chunk_id=str(i + 1),
-                 source_key="creepoj-queue", section_path=chunks[i].section_path,
-                 excerpt=chunks[i].body)
+        citation(chunks[i], rank)
         for rank, (i, _) in enumerate(bm25(index, question), 1)
     ]
 

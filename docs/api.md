@@ -44,6 +44,8 @@ action 可为 CREATED、REPLACED、UNCHANGED。分页从 1 起，默认每页 20
 
 ### 检索与回答
 
+演示应用独有 `POST /api/demo/retrieval`，参数 `{"query":"judge_task","topK":5}`。query 为 1～500 字符，topK 为 1～10。固定手册 BM25 返回去重 terms 和 results，每项包含本次检索的引用、score 与 parts。norm 为 k1 × (1 − b + b × 文长 / 平均文长)。分数只供单次查询内排序。这里的 D 编号不属于任何诊断请求。
+
 `POST /api/retrieval/search` 的示例请求如下。
 
 ```json

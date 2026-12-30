@@ -1,13 +1,22 @@
 """显式启动的本地演示，普通入口不加载此模块。"""
 import argparse
+import asyncio
 from uuid import uuid4
 
 import uvicorn
 from fastapi import FastAPI, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.main import DiagnosisRequest, _error, create_app, get_model, get_retriever
-from evals.offline import QUESTIONS, offline_model, search_runbook
+from evals.offline import QUESTIONS, citation, load_runbook, offline_model, search_runbook
+from app.retrieval.ranking import bm25, tokenize
 from app.tools.replay import LOG_WINDOWS
+
+
+class ManualQuery(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
+    query: str = Field(min_length=1, max_length=500)
+    top_k: int = Field(default=5, alias="topK", ge=1, le=10)
 
 
 class UnsupportedQuestion(ValueError):
@@ -38,6 +47,18 @@ def create_demo() -> FastAPI:
             "logWindows": LOG_WINDOWS,
             "cases": [{"caseId": key, "question": value} for key, value in QUESTIONS.items()],
         }}
+
+    @instance.post("/api/demo/retrieval")
+    async def retrieval(body: ManualQuery, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        chunks, index, _ = await asyncio.to_thread(load_runbook)
+        details = {}
+        hits = bm25(index, body.query, details=details)[:body.top_k]
+        results = [
+            {**citation(chunks[i], rank).model_dump(by_alias=True), "score": score, "parts": details[i]}
+            for rank, (i, score) in enumerate(hits, 1)]
+        return {"code": "OK", "message": "ok", "requestId": str(uuid4()), "data": {
+            "terms": list(dict.fromkeys(tokenize(body.query))), "results": results}}
 
     return instance
 

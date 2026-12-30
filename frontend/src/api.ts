@@ -7,6 +7,22 @@ export interface Observation {
 export interface Citation {
   id: string; sectionPath: string; revision: number; excerpt: string; sourceKey: string
 }
+export interface ManualResults {
+  terms: string[]
+  results: (Citation & { chunkId: string; score: number; parts: {
+    term: string; tf: number; df: number; idf: number; norm: number; score: number
+  }[] })[]
+}
+
+export async function searchManual(query: string, signal: AbortSignal): Promise<ManualResults> {
+  const res = await fetch('/api/demo/retrieval', {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, topK: 6 }),
+  })
+  const body = await res.json()
+  if (!res.ok || body.code !== 'OK' || !Array.isArray(body.data?.results)) throw new Error('检索失败')
+  return body.data
+}
 export interface Report {
   caseId: string
   status: 'SUPPORTED' | 'INSUFFICIENT'

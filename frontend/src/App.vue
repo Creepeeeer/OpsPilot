@@ -8,6 +8,9 @@ import {
 import { capabilities, diagnose, duration, tokens, type Result, type Scenario, type Step } from './api'
 import Evidence from './Evidence.vue'
 import Comparison from './Comparison.vue'
+import Manual from './Manual.vue'
+
+const manual = ref(false)
 
 const scenarios = ref<Scenario[]>([])
 const logWindows = ref<number[]>([])
@@ -92,6 +95,12 @@ async function start() {
     </div>
   </header>
   <main class="wrap">
+    <nav aria-label="工作台">
+      <button :aria-pressed="!manual" @click="manual = false"><Activity/>故障诊断</button>
+      <button :aria-pressed="manual" @click="manual = true"><ListChecks/>手册检索</button>
+    </nav>
+    <Manual v-if="manual && connection === 'ready'"/>
+    <div v-show="!manual">
     <div class="heading">
       <h1>故障诊断</h1>
       <span class="target"><Boxes/>creepOJ</span>
@@ -102,12 +111,13 @@ async function start() {
                 @click="comparing = !comparing"><Columns2/>{{ comparing ? '关闭对比' : '与当前结果对比' }}</button>
       </div>
     </div>
+    </div>
     <div v-if="connection === 'offline'" role="alert" class="error">
       <Unplug/>未检测到演示服务。请在 backend 运行 <code>uv run python -m evals.demo</code> 并检查代理端口。
       <button @click="connect">重新连接</button>
     </div>
-    <Comparison v-if="pinned && result && comparing" :left="pinned" :right="result"/>
-    <div v-show="!comparing" class="grid">
+    <Comparison v-if="!manual && pinned && result && comparing" :left="pinned" :right="result"/>
+    <div v-show="!manual && !comparing" class="grid">
       <section>
         <form class="panel" @submit.prevent="start">
           <h2><Settings2/>诊断请求</h2>
