@@ -91,6 +91,8 @@ rrf(d) = sum(1 / (60 + rank_i(d)))
 
 ### 模型上下文与统计
 
+在 backend 执行 `uv run pytest -qs tests/test_compatible.py` 验证 OpenAI 兼容协议。使用同一个 HTTPX 客户端方案，禁用环境代理、重定向与自动重试，诊断由图的剩余时限限制。R01 实测三次回环 chat/completions、一次 embeddings，模拟用量 prompt_tokens 每轮 7、completion_tokens 0，合计 21 和 0。重复请求达到工具上限时有五轮，最后一次不绑定工具。问答仅发送消息。未接入真实供应商，未测模型费用和质量。
+
 DiagnosisChat 的 limit 默认 16384，reserve 默认 1024。默认 count 以完整消息和工具定义的序列化 UTF-8 字节数作本地估算。接入供应商时应注入匹配模型的计数函数并设置输出上限。系统约束、问题、工具请求和回执完整保留。去重正文后从末位移除文档，必要部分仍超限时返回 LIMIT，不发请求。核验只接受当前保留的文档与本请求工具证据。
 
 在 backend 运行 `uv run pytest -qs tests/test_budget.py`，重复段和长文档样例由 17186 缩至 1847 估算单位，保留 D1。两轮模拟用量 (10, 0) 和 (17, 4) 汇总为 (27, 4)，同步和流式一致。优先读取 usage_metadata，再读取 response_metadata.token_usage。某一维任一轮缺失则该维汇总为 null。没有实际供应商用量和单价，不能据此计算费用。

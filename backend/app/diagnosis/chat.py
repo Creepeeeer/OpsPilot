@@ -5,10 +5,9 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 import httpx
-from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langsmith import tracing_context
 from pydantic import ValidationError
@@ -93,8 +92,13 @@ def estimate(messages: list[BaseMessage], tools: list[dict]) -> int:
     return len(json.dumps([data, tools], ensure_ascii=False).encode())
 
 
+class ChatClient(Protocol):
+    def bind_tools(self, tools: list[dict]) -> "ChatClient": ...
+    async def ainvoke(self, messages: list[BaseMessage]) -> BaseMessage: ...
+
+
 class DiagnosisChat:
-    def __init__(self, chat: BaseChatModel, *, limit: int = 16384, reserve: int = 1024,
+    def __init__(self, chat: ChatClient, *, limit: int = 16384, reserve: int = 1024,
                  count: Callable = estimate):
         if not 0 <= reserve < limit:
             raise ValueError("输出预留必须小于上下文上限")
@@ -136,7 +140,7 @@ class DiagnosisChat:
             raise DependencyUnavailable from None
 
 
-def configured_model(chat: BaseChatModel | None = None) -> DiagnosisChat | None:
+def configured_model(chat: ChatClient | None = None) -> DiagnosisChat | None:
     # 不发现供应商、不加载个人凭据。环境变量本身不能创建外部客户端。
     if chat is None or os.getenv("OPSPILOT_EXTERNAL_AI_ENABLED", "").lower() != "true":
         return None
