@@ -8,6 +8,8 @@
 
 ## Python 数据访问
 
+在 backend 执行 `uv run python -m tests.database` 将在本轮独立库中实际初始化表并测试。WSL 运行方式见 README。初始化函数 `app.knowledge.store.initialize(engine, embed)` 先校验显式维度与探测向量，再渲染 sql/init.sql，检查已有列的实际维度。不要直接执行模板。应用启动不自动建表或清库。写入前按 16 个片段一批嵌入，pipeline_key 包含维度、模型标识、文件格式、600/80 分块规则与处理版本。小库用短表锁保护空库首次写入的模型校验。测试固定三维仅用于协议和事务。
+
 使用 SQLAlchemy 2 的异步会话配合 psycopg 和 pgvector 类型映射。写入以一次文档替换为事务边界，读事务使用同一连接完成需要一致快照的查询。并发任务各用独立会话。把数据库结果转换成普通数据对象后释放连接，再等待模型。
 
 ## knowledge_document

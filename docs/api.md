@@ -2,7 +2,7 @@
 
 [返回入口](../README.md) · [数据模型](database-design.md) · [工具执行边界](retrieval-and-agent.md)
 
-> **已实现** `GET /api/status`、回放 `POST /api/diagnoses` 与 `POST /api/diagnoses/stream`。演示实例另提供 `GET /api/demo`。其余接口为开发草案。示例中的 ID、时间、分数和观测为模拟值。
+> **已实现** `GET /api/status`、回放 `POST /api/diagnoses` 与 `POST /api/diagnoses/stream`。普通应用提供文档导入、列表和删除。演示实例另提供 `GET /api/demo` 与手册检索，不注册文档写入口。示例中的 ID、时间、分数和观测为模拟值。
 
 ## 通用约定
 

@@ -31,7 +31,7 @@ def demo_model(body: DiagnosisRequest):
 
 
 def create_demo() -> FastAPI:
-    instance = create_app()
+    instance = create_app(demo=True)
     instance.dependency_overrides[get_model] = demo_model
     instance.dependency_overrides[get_retriever] = lambda: search_runbook
 

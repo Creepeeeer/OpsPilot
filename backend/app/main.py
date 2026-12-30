@@ -15,6 +15,9 @@ from app.diagnosis.workflow import (
     DependencyUnavailable, DiagnosisData, Model, Retriever, diagnose, diagnosis_data, diagnosis_steps,
 )
 from app.tools.replay import ReplaySource
+from app.knowledge.api import router as knowledge_router
+from app.knowledge.store import Problem
+from sqlalchemy.exc import SQLAlchemyError
 
 router = APIRouter()
 
@@ -165,10 +168,19 @@ async def events(case_id: str, steps):
         yield event("error", code="INTERNAL_ERROR", message="诊断执行失败", data=None)
 
 
-def create_app() -> FastAPI:
+async def unavailable(request, exc):
+    return _error(503, "DEPENDENCY_UNAVAILABLE", "知识库或模型服务不可用")
+
+
+def create_app(*, demo: bool = False) -> FastAPI:
     instance = FastAPI(title="OpsPilot")
     instance.add_exception_handler(RequestValidationError, invalid_request)
     instance.include_router(router)
+    if not demo:
+        instance.include_router(knowledge_router)
+        instance.add_exception_handler(Problem, lambda req, exc: _error(exc.status, exc.code, exc.message))
+        instance.add_exception_handler(DependencyUnavailable, unavailable)
+        instance.add_exception_handler(SQLAlchemyError, unavailable)
     return instance
 
 

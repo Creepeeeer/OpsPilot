@@ -1,0 +1,53 @@
+from typing import Annotated
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, Form, Path, Query, Request, Response, UploadFile
+
+from app.diagnosis.chat import DependencyUnavailable
+from app.knowledge.store import Knowledge, Problem
+
+router = APIRouter()
+MAX_BYTES = 1024 * 1024
+
+
+def knowledge(request: Request, response: Response) -> Knowledge:
+    response.headers["Cache-Control"] = "no-store"
+    store = getattr(request.app.state, "knowledge", None)
+    if store is None:
+        raise DependencyUnavailable
+    return store
+
+
+Store = Annotated[Knowledge, Depends(knowledge)]
+
+
+def ok(data):
+    return {"code": "OK", "message": "ok", "requestId": str(uuid4()), "data": data}
+
+
+@router.post("/api/documents")
+async def upload(store: Store, file: UploadFile,
+                 source_key: Annotated[str, Form(alias="sourceKey", pattern=r"^[a-z0-9][a-z0-9._-]{0,127}$")],
+                 title: Annotated[str, Form()]):
+    title = title.strip()
+    if not 1 <= len(title) <= 200 or "\0" in title:
+        raise Problem(400, "INVALID_REQUEST", "标题无效")
+    name = (file.filename or "").lower()
+    if not name.endswith((".md", ".txt")):
+        raise Problem(415, "UNSUPPORTED_TYPE", "仅支持 Markdown 或 TXT")
+    raw = await file.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise Problem(413, "FILE_TOO_LARGE", "文件不能超过 1 MiB")
+    return ok(await store.put(source_key, title, raw, name.endswith(".md")))
+
+
+@router.get("/api/documents")
+async def documents(store: Store, page: Annotated[int, Query(ge=1, le=2**31-1)] = 1,
+                    size: Annotated[int, Query(alias="pageSize", ge=1, le=100)] = 20):
+    return ok(await store.documents(page, size))
+
+
+@router.delete("/api/documents/{doc_id}")
+async def remove(store: Store, doc_id: Annotated[int, Path(ge=1, le=2**63-1)],
+                 revision: Annotated[int, Query(ge=1, le=2**31-1)]):
+    return ok(await store.delete(doc_id, revision))
