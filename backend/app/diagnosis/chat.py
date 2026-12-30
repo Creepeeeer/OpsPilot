@@ -42,9 +42,12 @@ def request_parts(inputs: "ModelInput") -> tuple[list[BaseMessage], list[dict]]:
                 HumanMessage(content=json.dumps(payload, ensure_ascii=False))]
     for item in inputs.messages:
         reply, query = item.reply, item.query
-        if query is None:
+        name = query.tool if query is not None else item.requested_tool
+        if not name:
             raise ProtocolError
-        call = {"id": reply.call_id, "name": query.tool, "args": query.model_dump(by_alias=True)}
+        # 拒绝的参数可能包含自由文本。只保留工具名和配对 ID，回执说明拒绝。
+        call = {"id": reply.call_id, "name": name,
+                "args": query.model_dump(by_alias=True) if query is not None else {}}
         messages.append(AIMessage(content="", tool_calls=[call]))
         messages.append(ToolMessage(tool_call_id=reply.call_id, content=json.dumps({
             "id": reply.evidence_id, "status": reply.status, "summary": reply.summary,

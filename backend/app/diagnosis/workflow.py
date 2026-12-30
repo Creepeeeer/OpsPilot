@@ -14,7 +14,7 @@ from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
-from app.diagnosis.chat import DependencyUnavailable, ProtocolError
+from app.diagnosis.chat import DependencyUnavailable, DiagnosisChat, ProtocolError
 from app.diagnosis.report import Candidate, Citation, StopReason, VerifiedReport, finalize
 from app.tools.executor import ToolCall, ToolExecutor, ToolReply
 from app.tools.observations import (
@@ -27,6 +27,7 @@ class ToolMessage:
     reply: ToolReply
     query: Query | None
     data: QueueData | ServiceData | LogData | None
+    requested_tool: str | None = None
 
 
 @dataclass(frozen=True)
@@ -166,19 +167,26 @@ async def observe(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
     start = perf_counter()
     replies = await executor.execute(*state["pending"])
     messages = []
-    for reply in replies:
+    for call, reply in zip(state["pending"], replies, strict=True):
         item = executor.evidence.get(reply.evidence_id) if reply.evidence_id else None
         messages.append(ToolMessage(
             reply, item.query if item else None,
             item.data if item and item.status == "OK" else None,
+            call.name if isinstance(call.name, str) and call.name in _TOOL_SCHEMAS else None,
         ))
+    reason = replies[-1].reason or "FINAL"
+    # 并行请求已整体拒绝并计次。不能拼造串行历史，也不回传未知工具名。
+    if isinstance(ctx.model, DiagnosisChat) and reason == "FINAL" and (
+        len(messages) != 1 or messages[0].requested_tool is None
+    ):
+        reason = "INVALID_EVIDENCE"
     # LangGraph 默认覆盖字段。只在这里追加新回执，证据按编号取完整快照。
     return {
         "steps": (*state["steps"], "observe"), "pending": (),
         "messages": (*state["messages"], *messages),
         "observations": dict(executor.evidence), "tool_attempts": executor.tool_attempts,
         "observation_ms": round((perf_counter() - start) * 1000),
-        "stop_reason": replies[-1].reason or "FINAL",
+        "stop_reason": reason,
     }
 
 
