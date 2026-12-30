@@ -51,6 +51,12 @@ Windows 上在仓库根打开两个 PowerShell 终端。需要 uv、Python 3.12 
 
 页面只在识别到演示服务后允许提交。选择 R01，按 Ctrl+Enter，展开右侧 T1 查看队列摘要与时间，展开 T2 查看 Worker，点击 D 编号查看手册原文与版本。案例与观测均为本地回放。前端验证在 frontend 执行 `npm.cmd test`、`npm.cmd run typecheck` 和 `npm.cmd run build`。
 
+### 浏览器回归
+
+先在根目录执行 `uv sync --directory backend --locked`。在 frontend 执行 `npm.cmd ci` 后用 `npm.cmd run test:e2e`，快速单测仍是 `npm.cmd test`。Windows 默认使用 Edge。未安装时在 frontend 执行 `npx.cmd playwright install chromium`，设置 `$env:PW_CHANNEL='chromium'` 后运行。测试在独立的回环端口自启并回收演示与 Vite，失败截图只保存在已忽略的 test-results 中。
+
+本机 Edge 实测 7 项通过，2 项真实回放与 5 项受控交互。真实核心流程 R01、R02、R03 各发送一次流式诊断 POST，查手册、固定与开关对比没有追加诊断请求。另测窄屏、键盘、不同窗口、取消、迟到数据、提前 EOF 和服务错误。
+
 ### 两分钟对比演示
 
 1. 选择 R01，开始诊断。沿流式时间线展开 T1 和 T2，核对积压、零消费者和 Worker 状态，点击「固定本次结果」。
