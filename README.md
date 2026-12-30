@@ -1,6 +1,28 @@
 # OpsPilot · 智能运维故障诊断助手（Python）
 
-> **当前进度**　已实现 `GET /api/status`、`POST /api/diagnoses` 的回放路径及 LangGraph 离线诊断流程。普通启动不注入模型替身，缺少模型或检索器时诊断返回 503，状态接口仍然可用。LIVE 未开放。
+> **当前进度**　Vue 3 工作台支持 SSE 诊断、停止、两次回放对比和 BM25 手册检索明细。LangGraph 使用只读回放，LangChain 消息与用量协议已离线验证。普通启动不注入模型替身，缺少模型或检索器时诊断返回 503，状态接口仍然可用。LIVE 未开放。
+
+## 一条命令启动演示
+
+在仓库根目录执行
+
+```powershell
+uv run --directory backend python -m evals.demo --ui
+```
+
+打开 [本地工作台](http://127.0.0.1:8091/)。无需密钥或数据库。页面和 API 共用一个回环端口，按 Ctrl+C 关闭。端口已占用时追加 `--port 18091`，浏览器同步改用该端口。
+
+首次准备 Python 3.12、uv、Node.js 和 npm（本机验证 Node.js 24）。首次安装依赖可能需要访问包仓库，若要提前准备，在根目录运行
+
+```powershell
+uv sync --directory backend --locked
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+```
+
+后续只需上面的一条启动命令。启动器按文件时间和资源清单检查构建，页面缺失或过旧时调用 npm 构建。需要安装前端依赖时按锁文件执行 npm ci。构建失败会停止启动，请按上面的准备步骤修复。保留开发热更新时使用下方双终端方式。
+
+在 frontend 执行 `$env:OPSPILOT_TEST_SAME_ORIGIN='1'; npm.cmd run test:e2e` 可复验同源演示。另开终端即可恢复 Vite 代理测试。
 
 用户问「最近五分钟，为什么我的提交一直显示 QUEUED？」。OpsPilot 会先查阅判题手册，再按需读取队列、服务状态或脱敏日志，给出有出处的判断。证据不够时，报告应说明还缺什么。
 
@@ -71,7 +93,7 @@ Windows 上在仓库根打开两个 PowerShell 终端。需要 uv、Python 3.12 
 |---|---|---|
 | 应用骨架 | 无外部服务可启动，状态接口及测试通过 | 已通过 TestClient 与两种入口的本机 HTTP 验证 |
 | 文档入库 | 文档重复导入不产生重复片段，失败保留旧版 | 已验证规范化、摘要和分块，尚未入库 |
-| 检索与问答 | 能定位来源，比较语义、关键词与混合召回 | 已验证离线 BM25 和 RRF 算法，尚未接入向量、检索接口和问答 |
+| 检索与问答 | 能定位来源，比较语义、关键词与混合召回 | 已验证离线 BM25 和 RRF 算法，演示手册可查逐词得分，正式知识库、向量和问答未接入 |
 | 工具与诊断 | 相同排队现象下区分原因，证据不足时停止 | 已接通 LangGraph、只读回放和报告核验，真实模型待接入 |
 | 回放与效果验证 | 对照固定用例，留下可重跑的报告和失败样本 | R01～R08 离线自动检查 8/8 通过，语义复核及真实模型评测待做 |
 
@@ -86,7 +108,7 @@ uv run pytest -q
 uv run python -m evals.replay --all --json build/replay.json
 ```
 
-本次共 107 项测试通过。8 例共调用模型替身 23 次、只读工具 15 次。R01、R02、R07 有证据支持判断，其余 5 例保留不确定性。报告写入已忽略的 `backend/build/`，自动检查未通过时退出码为 1。见[八组回放记录](docs/evaluation.md#八组离线回放)。
+P08 历史验收共 107 项测试通过。8 例共调用模型替身 23 次、只读工具 15 次。R01、R02、R07 有证据支持判断，其余 5 例保留不确定性。报告写入已忽略的 `backend/build/`，自动检查未通过时退出码为 1。见[八组回放记录](docs/evaluation.md#八组离线回放)。
 
 在 `backend/` 执行 `uv run python -m evals.replay --cases R01 R02 R03`。命令显式注入模型替身和回放工具，无需启动 HTTP 服务。R01 实测经过 `retrieve → decide → observe → decide → observe → decide → finalize`，调用模型替身 3 次、工具 2 次。R02 查询投递器和受理事件，R03 将队列超时保留为未知。
 
@@ -117,4 +139,4 @@ uv run pytest -q tests/test_replay.py tests/test_executor.py tests/test_finalize
 
 ## 技术路线
 
-Python 3.12、FastAPI、Pydantic、PostgreSQL + pgvector。用 LangChain 的模型与消息接口对接供应商，通过 LangGraph 编排诊断流程。uv 管理依赖，pytest 验收。前期用 HTTP 客户端和自动化测试验收。核心链路稳定后可加 Vue 3 单页。优先把检索证据、模型选用的工具和最终结论放在同一屏，便于定位错误。
+Python 3.12、FastAPI、LangGraph 和 LangChain Core。uv 管理依赖，pytest 验收。Vue 3、TypeScript 和 Vite 提供工作台，Vitest 与 Playwright 分别验证前端逻辑和浏览器交互。PostgreSQL、pgvector 和真实供应商接入待验证。

@@ -66,4 +66,13 @@ def create_demo() -> FastAPI:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8091)
-    uvicorn.run(create_demo(), host="127.0.0.1", port=parser.parse_args().port)
+    parser.add_argument("--ui", action="store_true", help="同端口提供 Vue 演示工作台")
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("端口必须为 1～65535")
+    demo = create_demo()
+    if args.ui:
+        from evals.ui import mount_ui
+        mount_ui(demo)
+        print(f"OpsPilot · 离线替身 + 回放 · http://127.0.0.1:{args.port}/", flush=True)
+    uvicorn.run(demo, host="127.0.0.1", port=args.port)
