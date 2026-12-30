@@ -52,7 +52,7 @@ action 可为 CREATED、REPLACED、UNCHANGED。分页从 1 起，默认每页 20
 {"query":"judge_task 长时间 PENDING 先查哪里？","strategy":"HYBRID","topK":5,"rerank":false}
 ```
 
-query 去空白后 1～1000 字符。strategy 支持 VECTOR、BM25、HYBRID，默认 HYBRID。分阶段开发时，仅开放已实现的策略，混合检索完成前由调用方显式指定 VECTOR。topK 默认 5，范围 1～10。rerank 默认 false。无结果返回空数组。向量路径不可用时显式失败，不自动换成关键词策略。
+query 去空白后 1～1000 字符。strategy 支持 VECTOR、BM25、HYBRID，默认 HYBRID。topK 默认 5，范围 1～10。rerank 默认 false，true 返回 400。无结果返回空数组。向量路径不可用时显式失败，不自动换成关键词策略。模型或维度不匹配返回 409 MODEL_MISMATCH，仍可显式指定 BM25。
 
 ```json
 {

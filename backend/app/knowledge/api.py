@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Form, Path, Query, Request, Response, Up
 
 from app.diagnosis.chat import DependencyUnavailable
 from app.knowledge.store import Knowledge, Problem
+from app.knowledge.search import Search, search
 
 router = APIRouter()
 MAX_BYTES = 1024 * 1024
@@ -23,6 +24,11 @@ Store = Annotated[Knowledge, Depends(knowledge)]
 
 def ok(data):
     return {"code": "OK", "message": "ok", "requestId": str(uuid4()), "data": data}
+
+
+@router.post("/api/retrieval/search")
+async def retrieve(store: Store, body: Search):
+    return ok(await search(store, body))
 
 
 @router.post("/api/documents")
