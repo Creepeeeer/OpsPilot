@@ -2,7 +2,7 @@
 import { BookOpen, ChevronDown, FileText, Layers, Radio } from '@lucide/vue'
 import { observationTime, type Report } from './api'
 
-defineProps<{ report?: Report }>()
+defineProps<{ report?: Pick<Report,'observations'|'citations'>; documentsOnly?: boolean }>()
 </script>
 
 <template>
@@ -33,7 +33,7 @@ defineProps<{ report?: Report }>()
       <p>诊断时可在这里查看工具观测与手册引用</p>
     </div>
     <template v-else-if="report">
-      <h3><Radio/>工具观测 · {{ report.observations.length }}</h3>
+      <h3 v-if="!documentsOnly"><Radio/>工具观测 · {{ report.observations.length }}</h3>
       <details v-for="o in report.observations" :key="o.id">
         <summary><b>{{ o.id }}</b><code>{{ o.tool }}</code><small :class="o.status === 'OK' ? 'ok' : 'warn'">{{ o.status }}</small><ChevronDown/></summary>
         <div class="detail"><p>{{ o.summary }}</p><time>{{ observationTime(o) }}</time></div>
@@ -42,7 +42,7 @@ defineProps<{ report?: Report }>()
       <p v-if="!report.citations.length" class="hint">本次报告未引用手册</p>
       <details v-for="d in report.citations" :key="d.id">
         <summary><b class="doc">{{ d.id }}</b><span>{{ d.sectionPath }}</span><ChevronDown/></summary>
-        <div class="detail"><time><FileText/>{{ d.sourceKey }} · 版本 {{ d.revision }}</time><p>{{ d.excerpt }}</p></div>
+        <div class="detail"><time><FileText/>{{ d.title }} {{ d.sourceKey }} · 版本 {{ d.revision }}</time><p>{{ d.excerpt }}</p></div>
       </details>
     </template>
   </aside>

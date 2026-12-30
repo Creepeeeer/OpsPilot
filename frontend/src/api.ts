@@ -5,6 +5,7 @@ export interface Observation {
   id: string; tool: string; status: string; observedAt: string | null; summary: string
 }
 export interface Citation {
+  title?: string
   id: string; sectionPath: string; revision: number; excerpt: string; sourceKey: string
 }
 export interface ManualResults {

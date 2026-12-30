@@ -10,9 +10,11 @@ import Evidence from './Evidence.vue'
 import Comparison from './Comparison.vue'
 import Manual from './Manual.vue'
 import Library from './Library.vue'
+import Explore from './Explore.vue'
 import type { KnowledgeMode } from './api'
 
 const manual = ref(false)
+const explore = ref(false)
 const knowledge = ref<KnowledgeMode>()
 
 const scenarios = ref<Scenario[]>([])
@@ -105,11 +107,13 @@ async function start() {
   </header>
   <main class="wrap">
     <nav aria-label="工作台">
-      <button :aria-pressed="!manual" :disabled="knowledge && !knowledge.replay" @click="manual = false"><Activity/>故障诊断</button>
-      <button :aria-pressed="manual" @click="manual = true"><ListChecks/>{{ knowledge ? '知识库' : '手册检索' }}</button>
+      <button :aria-pressed="!manual" :disabled="knowledge && !knowledge.replay" @click="manual = explore = false"><Activity/>故障诊断</button>
+      <button :aria-pressed="manual && !explore" @click="manual = true; explore = false"><ListChecks/>{{ knowledge ? '知识库' : '手册检索' }}</button>
+      <button v-if="knowledge" :disabled="!knowledge.readable" :aria-pressed="explore" @click="manual = explore = true">检索与问答</button>
     </nav>
-    <div v-if="knowledge" v-show="manual"><Library :mode="knowledge"/></div>
+    <div v-if="knowledge" v-show="manual && !explore"><Library :mode="knowledge"/></div>
     <Manual v-else-if="manual && connection === 'ready'"/>
+    <div v-if="knowledge" v-show="explore"><Explore :mode="knowledge"/></div>
     <div v-show="!manual">
     <div class="heading">
       <h1>故障诊断</h1>

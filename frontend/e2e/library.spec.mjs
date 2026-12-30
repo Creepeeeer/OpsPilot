@@ -54,3 +54,58 @@ test('受控 503 不展示空列表',async ({page})=>{
   await expect(page.getByRole('alert')).toContainText('服务暂不可用')
   await expect(page.getByText(/还没有文档/)).toHaveCount(0)
 })
+
+test('真实知识库 · 三路对比和跨修订回答', async ({page,request})=>{
+  const result = (await (await upload(request,'合成手册 · 校准周期 37 秒')).json()).data
+  const calls=[]
+  let answers=0
+  page.on('request',r=>{
+    if (r.url().endsWith('/api/retrieval/search')) calls.push(r.postDataJSON().strategy)
+    if (r.url().endsWith('/api/answers')) answers++
+  })
+  const click = name=>page.getByRole('button',{name,exact:true}).click()
+  await click('检索与问答')
+  await page.getByLabel('输入问题或关键词').fill('校准周期')
+  await click('检索')
+  await expect(page.locator('.hit')).toHaveCount(1)
+  expect(calls).toEqual(['HYBRID'])
+  await click('三路对比')
+  await expect(page.locator('.hit')).toHaveCount(3)
+  expect(calls.slice(1).sort()).toEqual(['BM25','HYBRID','VECTOR'])
+  expect(answers).toBe(0)
+  await click('提问')
+  await expect(page.locator('.answer')).toContainText('37 秒')
+  const replaced = (await (await upload(request,'合成手册 · 校准周期 53 秒')).json()).data
+  expect(replaced.id).toBe(result.id)
+  await page.locator('aside summary').click()
+  await expect(page.locator('aside .detail')).toContainText('37 秒')
+  await expect(page.locator('aside .detail')).toContainText('版本 1')
+  expect(answers).toBe(1)
+  expect(calls).toHaveLength(4)
+  await click('提问')
+  await expect(page.locator('.answer')).toContainText('53 秒')
+  await page.locator('aside summary').click()
+  await expect(page.locator('aside .detail')).toContainText('版本 2')
+  await expect(page.getByText(/不能直接比较/)).toBeVisible()
+  await page.screenshot({path:'../backend/build/output/playwright/p37.png',fullPage:true})
+  expect((await request.delete('/api/documents/'+result.id+'?revision='+replaced.revision)).ok()).toBeTruthy()
+  await click('提问')
+  await expect(page.getByRole('heading',{name:'证据不足'})).toBeVisible()
+  expect(answers).toBe(3)
+  console.log('检索与提问请求',calls,answers)
+})
+
+test('受控单路不可用与版本不一致',async ({page})=>{
+  await page.route('**/api/retrieval/search',r=>{
+    const strategy=r.request().postDataJSON().strategy
+    if(strategy==='VECTOR') return r.fulfill({status:503,json:{code:'DEPENDENCY_UNAVAILABLE'}})
+    const hit={id:'D1',documentId:'1',revision:strategy==='BM25'?1:2,chunkId:'1',excerpt:'合成证据'}
+    return r.fulfill({json:{code:'OK',data:{strategy,hits:[hit]}}})
+  })
+  await page.getByRole('button',{name:'检索与问答'}).click()
+  await page.getByLabel('输入问题或关键词').fill('校准')
+  await page.getByRole('button',{name:'三路对比'}).click()
+  await expect(page.getByText(/不能直接比较/)).toBeVisible()
+  await expect(page.getByText(/服务暂不可用/)).toBeVisible()
+  await expect(page.locator('.hit')).toHaveCount(2)
+})

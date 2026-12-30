@@ -27,3 +27,19 @@ export function checkFile(file:File) {
   if (file.size > 1048576) return hints[413]
   return file.size ? '' : '文件不能为空。'
 }
+
+export interface Hit extends Pick<DocumentRow,'id'|'sourceKey'|'title'|'revision'> {
+  documentId:string; chunkId:string; excerpt:string; sectionPath:string
+  vectorRank:number|null; keywordRank:number|null
+}
+export function identity(h: Pick<Hit,'documentId'|'revision'|'chunkId'>) {
+  return [h.documentId,h.revision,h.chunkId].join('/')
+}
+export function mixedVersions(hits: Pick<Hit,'documentId'|'revision'>[]) {
+  const seen = new Map<string, number>()
+  return hits.some(h => {
+    if (seen.has(h.documentId)) return seen.get(h.documentId) !== h.revision
+    seen.set(h.documentId,h.revision)
+    return false
+  })
+}
