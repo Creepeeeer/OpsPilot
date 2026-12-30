@@ -1,6 +1,17 @@
 import pytest
 
-from evals.retrieval import Question, metrics, rank, resolve
+from evals.retrieval import QUESTIONS, Question, corpus, expanded, inspect_miss, metrics, rank, resolve
+
+
+def test_rewrite_is_additive_and_misses_are_distinct():
+    assert expanded("judge_task 收回") == "judge_task 收回 回收 租约"
+    assert expanded("judge_task") == "judge_task"
+    assert inspect_miss(QUESTIONS["held"][1], 600) == "目标章节未进入候选"
+    assert inspect_miss(QUESTIONS["dev"][8], 120) == "首块缺少锚点"
+    for limit in (120, 600):
+        chunks = corpus(limit)
+        for q in QUESTIONS["synthetic"]:
+            assert bool(resolve(chunks, q)) == bool(q.section)
 
 
 def test_known_cutoffs():

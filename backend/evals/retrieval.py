@@ -7,7 +7,7 @@ from statistics import mean
 from time import perf_counter
 
 from app.knowledge.chunking import chunk_document, normalize_document
-from app.retrieval.ranking import bm25, build_bm25
+from app.retrieval.ranking import bm25, build_bm25, rrf, tokenize
 from evals.offline import RUNBOOK
 
 MANIFEST = {"creepoj-queue": RUNBOOK, "synthetic": Path(__file__).with_name("distractors.md")}
@@ -55,6 +55,21 @@ QUESTIONS = {
         Question("沙箱的 CPU 配额是多少"),
         Question("TLSv1.3 cipher suites"),
     ),
+    # 规则冻结后新编的合成题，单独汇报，不与旧题合算。
+    "synthetic": (
+        Question("派发时发到 RabbitMQ 的是整份代码吗", DISPATCH, "任务 ID"),
+        Question("接单之前能重复看见 PENDING 吗", DISPATCH, "直到 Worker 领取"),
+        Question("消息堆着能马上断定容量不足吗", CONSUME, "突发流量"),
+        Question("那个掉线了要先核对什么开关", CONSUME, "消费者开关"),
+        Question("超期以后能承诺多久恢复", EXECUTE, "不能承诺恢复时间"),
+        Question("日志没动静能断定投递器关了吗", DISPATCH, "没有投递日志"),
+        Question("没有权限可以重投吗", "排队排障 / 不确定情况", "重投消息"),
+        Question("如何排除排行榜推送的缓存问题", DISPLAY, "短期缓存"),
+        Question("题面编辑器到期后如何操作", "合成干扰材料 / 编辑租约", "重新打开页面", "synthetic"),
+        Question("归档看板 ready 表示什么", "合成干扰材料 / 归档消费", "已压缩文件数", "synthetic"),
+        Question("掉线重连的最大次数"),
+        Question("SSE 推送的加密算法"),
+    ),
 }
 VARIANTS = ("default", "parts", "body", "small")
 
@@ -91,10 +106,43 @@ def metrics(ranks: list[int | None]) -> tuple[float, float, float]:
             mean(1 / r if r and r <= 5 else 0 for r in ranks))
 
 
-def experiment(split: str) -> None:
+# 术语来自手册中的任务回收、投递、消费和显示环节。只在评测中追加词。
+EXPANSIONS = {"收回": "回收 租约", "超期": "到期", "派发": "投递", "堆着": "积压",
+              "没动静": "状态", "推送": "订阅 SSE", "掉线": "连接", "接单": "领取"}
+
+
+def expanded(text: str) -> str:
+    return " ".join([text, *(v for k, v in EXPANSIONS.items() if k in text)])
+
+
+def search(index, query: str, rewrite: bool):
+    base = bm25(index, query)
+    if not rewrite or (other := expanded(query)) == query:
+        return base
+    return rrf((i for i, _ in base), (i for i, _ in bm25(index, other)))
+
+
+def inspect_miss(question: Question, limit: int) -> str:
+    chunks = corpus(limit)
+    targets = resolve(chunks, question)
+    index = build_bm25({i: f"{s} {b}" for i, (_, s, b) in enumerate(chunks)})
+    terms = list(dict.fromkeys(tokenize(question.text)))
+    ordered = [i for i, _ in bm25(index, question.text)]
+    print(question.text, terms, question.section, question.anchor)
+    for i in ordered[:5]:
+        print(i, chunks[i][1], [t for t in terms if i in index.postings.get(t, {})], i in targets)
+    same = [i for i in ordered if chunks[i][:2] == (question.source, question.section)]
+    if not same:
+        return "目标章节未进入候选"
+    if same[0] not in targets:
+        return "首块缺少锚点"
+    return "目标排名 " + str(rank(chunks, ordered, targets))
+
+
+def experiment(split: str, variants=VARIANTS) -> None:
     questions = QUESTIONS[split]
     table = [[] for _ in questions]
-    for variant in VARIANTS:
+    for variant in variants:
         chunks = corpus(120 if variant == "small" else 600)
         labels = [resolve(chunks, q) for q in questions]
 
@@ -107,7 +155,7 @@ def experiment(split: str) -> None:
         ranks = []
         nonempty = 0
         started = perf_counter()
-        results = [bm25(index, prepare(q.text)) for q in questions]
+        results = [search(index, prepare(q.text), variant == "rewrite") for q in questions]
         elapsed = (perf_counter() - started) * 1000
         for row, hits, targets in zip(table, results, labels, strict=True):
             if targets:
@@ -119,7 +167,7 @@ def experiment(split: str) -> None:
                 row.append("有" if hits else "空")
         print(split, variant, len(chunks), "块 Top1 Recall@3 MRR@5",
               *(f"{v:.3f}" for v in metrics(ranks)), "无答案非空", nonempty, f"{elapsed:.3f} ms")
-    print(*VARIANTS)
+    print(*variants)
     for q, row in zip(questions, table, strict=True):
         print(*row, q.text)
 
@@ -127,6 +175,12 @@ def experiment(split: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--split", choices=QUESTIONS, default=None)
-    choice = parser.parse_args().split
-    for group in ([choice] if choice else QUESTIONS):
-        experiment(group)
+    parser.add_argument("--strategy", choices=["baseline", "default", "rewrite", "compare"], default="baseline")
+    parser.add_argument("--inspect", action="store_true")
+    args = parser.parse_args()
+    if args.inspect:
+        print(inspect_miss(QUESTIONS["held"][1], 600))
+        print(inspect_miss(QUESTIONS["dev"][8], 120))
+    variants = {"baseline": VARIANTS, "compare": ("default", "rewrite")}.get(args.strategy, (args.strategy,))
+    for group in ([args.split] if args.split else QUESTIONS):
+        experiment(group, variants)
