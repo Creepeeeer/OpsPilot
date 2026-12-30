@@ -9,8 +9,11 @@ import { capabilities, diagnose, duration, tokens, type Result, type Scenario, t
 import Evidence from './Evidence.vue'
 import Comparison from './Comparison.vue'
 import Manual from './Manual.vue'
+import Library from './Library.vue'
+import type { KnowledgeMode } from './api'
 
 const manual = ref(false)
+const knowledge = ref<KnowledgeMode>()
 
 const scenarios = ref<Scenario[]>([])
 const logWindows = ref<number[]>([])
@@ -32,8 +35,14 @@ async function connect() {
   connection.value = 'checking'
   try {
     const demo = await capabilities()
-    scenarios.value = demo.cases
-    logWindows.value = demo.logWindows ?? []
+    if (demo.mode === 'KNOWLEDGE') {
+      knowledge.value = demo
+      manual.value = true
+      scenarios.value = Array.from({length:8},(_,i)=>({caseId:'R0'+(i+1),question:'最近五分钟提交一直排队，帮我分析原因。'}))
+    } else {
+      scenarios.value = demo.cases
+      logWindows.value = demo.logWindows ?? []
+    }
     connection.value = 'ready'
     selectCase()
   } catch {
@@ -91,15 +100,16 @@ async function start() {
     <div class="wrap bar">
       <div class="brand"><img src="/mark.svg" alt="">OpsPilot</div>
       <span class="connection" :class="connection"><i/>{{ { ready: '服务已连接', offline: '未连接', checking: '连接中' }[connection] }}</span>
-      <span class="mode"><FlaskConical/>模型替身 · 回放观测</span>
+      <span class="mode"><FlaskConical/>{{ knowledge ? '本地知识库 · 回放观测' : '模型替身 · 回放观测' }}</span>
     </div>
   </header>
   <main class="wrap">
     <nav aria-label="工作台">
-      <button :aria-pressed="!manual" @click="manual = false"><Activity/>故障诊断</button>
-      <button :aria-pressed="manual" @click="manual = true"><ListChecks/>手册检索</button>
+      <button :aria-pressed="!manual" :disabled="knowledge && !knowledge.replay" @click="manual = false"><Activity/>故障诊断</button>
+      <button :aria-pressed="manual" @click="manual = true"><ListChecks/>{{ knowledge ? '知识库' : '手册检索' }}</button>
     </nav>
-    <Manual v-if="manual && connection === 'ready'"/>
+    <div v-if="knowledge" v-show="manual"><Library :mode="knowledge"/></div>
+    <Manual v-else-if="manual && connection === 'ready'"/>
     <div v-show="!manual">
     <div class="heading">
       <h1>故障诊断</h1>
@@ -192,6 +202,6 @@ async function start() {
       </section>
       <Evidence :key="result?.requestId" :report="report"/>
     </div>
-    <div class="note"><ListChecks/>本地回放环境，仅使用模拟观测，不会对真实服务执行操作。</div>
+    <div class="note"><ListChecks/>{{ knowledge ? '普通模式 · 文档修改会保存至配置的知识库，现场观测仍使用回放。' : '本地回放环境，仅使用模拟观测，不会对真实服务执行操作。' }}</div>
   </main>
 </template>

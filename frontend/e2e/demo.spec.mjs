@@ -12,6 +12,7 @@ test.beforeEach(async ({page, request}) => {
   expect((await demo.json()).data).toMatchObject({mode:'REPLAY', model:'OFFLINE_STUB', logWindows:[5]})
   await page.goto('/')
   await expect(page.getByText('服务已连接')).toBeVisible()
+  await expect(page.getByRole('button',{name:'导入文档'})).toHaveCount(0)
 })
 
 test('真实回放 · 请求隔离、固定、手册与三例对比', async ({ page }) => {

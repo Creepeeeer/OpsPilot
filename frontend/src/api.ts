@@ -47,8 +47,19 @@ export function observationTime(o: Observation) {
   return label + ' ' + o.observedAt
 }
 
-export async function capabilities(): Promise<{ cases: Scenario[]; logWindows?: number[] }> {
+export interface KnowledgeMode {
+  mode: 'KNOWLEDGE'; readable: boolean; embedding: boolean; chat: boolean; replay: boolean
+}
+export async function capabilities(): Promise<KnowledgeMode | { mode:'REPLAY'; cases: Scenario[]; logWindows?: number[] }> {
   const res = await fetch('/api/demo', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+  if (res.status === 404) {
+    const ordinary = await fetch('/api/capabilities', {cache:'no-store',signal:AbortSignal.timeout(5000)})
+    const body = await ordinary.json()
+    if (!ordinary.ok || body.code !== 'OK' || body.data?.mode !== 'KNOWLEDGE' ||
+        !['readable','embedding','chat','replay'].every(k => typeof body.data[k] === 'boolean'))
+      throw new Error('未识别知识库服务')
+    return body.data
+  }
   const { data } = await res.json()
   if (!res.ok || data?.mode !== 'REPLAY' || data?.model !== 'OFFLINE_STUB' ||
       !Array.isArray(data.cases) || !data.cases.length ||

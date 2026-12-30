@@ -14,6 +14,8 @@ from tests.test_stream import parse
 async def test_configured_app(database):
     async with stack(database) as (app, ai, client, config):
         http = app.state.chat.http
+        assert (await client.get("/api/capabilities")).json()["data"] == {
+            "mode":"KNOWLEDGE", "readable":True, "embedding":True, "chat":True, "replay":True}
         assert (await upload(client,"# 消费\n排队检查 Worker")).json()["data"]["revision"] == 1
         for strategy in ("BM25","VECTOR","HYBRID"):
             res = await client.post("/api/retrieval/search",json={"query":"排队","strategy":strategy})
@@ -41,6 +43,7 @@ async def test_configured_app(database):
         async with demo.router.lifespan_context(demo), httpx.AsyncClient(
             transport=httpx.ASGITransport(app=demo),base_url="http://test") as c:
             assert (await upload(c,"replay")).status_code == 404
+            assert (await c.get("/api/capabilities")).status_code == 404
             assert (await c.post(URL,json=BODY)).json()["data"]["usage"]["inputTokens"] is None
         assert len(ai.chats)==7 and (await client.get("/api/documents")).json()["data"]["total"] == 1
     assert http.is_closed and app.state.knowledge is None

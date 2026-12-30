@@ -99,6 +99,10 @@ Windows 上在仓库根打开两个 PowerShell 终端。需要 uv、Python 3.12 
 
 ## 隔离数据库测试
 
+普通服务可在 backend 使用 `uv run python -m app.main --ui` 同源打开知识库。只读能力接口不公开内部配置。页面按逻辑名覆盖，确认删除时携带当前修订，冲突时需重新确认。固定手册演示不提供写入功能。
+
+先在 frontend 运行 `npm.cmd ci` 和 `npm.cmd run build`。按下文设置 Docker 后，在 backend 执行 `uv run python -m tests.browser` 会在临时隔离库启动普通应用、回环协议替身和 Edge 测试。测试要求专属实例标识，不在日常运行的服务上验收删除。
+
 普通知识库与固定手册演示分开启动。按 [配置表](docs/project-conventions.md) 在进程环境设置专属 PostgreSQL 和受控兼容服务，空占位见 backend/.env.example。模型开关启用后，导入文本及查询可能发送给配置的服务，只使用允许发送的材料。首次在 backend 运行 `uv run python -m app.main --init` 显式建表，随后用 `uv run python -m app.main` 启动普通 API，前端仍可通过 Vite 代理。普通 ASGI 对象 app.main:app 默认不加载配置。LIVE 始终关闭。
 
 | 普通入口配置 | 可用功能 |

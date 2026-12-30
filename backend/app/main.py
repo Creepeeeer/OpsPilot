@@ -191,6 +191,16 @@ def create_app(config: Settings | None = None, *, demo: bool = False) -> FastAPI
     instance.include_router(router)
     if not demo:
         instance.include_router(knowledge_router)
+
+        @instance.get("/api/capabilities")
+        async def capabilities(response: Response):
+            from app.knowledge.api import ok
+            response.headers["Cache-Control"] = "no-store"
+            kb = getattr(instance.state, "knowledge", None)
+            chat = bool(getattr(instance.state, "chat", None))
+            return ok(dict(mode="KNOWLEDGE", readable=bool(kb), embedding=bool(kb and kb.embed),
+                           chat=chat, replay=bool(kb and chat)))
+
         instance.add_exception_handler(Problem, lambda req, exc: _error(exc.status, exc.code, exc.message))
         instance.add_exception_handler(DependencyUnavailable, unavailable)
         instance.add_exception_handler(SQLAlchemyError, unavailable)
@@ -208,9 +218,13 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--init", action="store_true")
+    parser.add_argument("--ui", action="store_true")
     parser.add_argument("--port", type=int, default=8091)
     args = parser.parse_args()
     ordinary = create_app(Settings.from_env())
+    if args.ui and not args.init:
+        from evals.ui import mount_ui
+        mount_ui(ordinary)
 
     async def run():
         if args.init:
