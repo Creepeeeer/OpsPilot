@@ -82,6 +82,7 @@ def prepare(raw: bytes, title: str, markdown: bool):
 
 class Knowledge:
     def __init__(self, engine: AsyncEngine, embed: Embedder | None = None):
+        self.engine = engine
         self.sessions = async_sessionmaker(engine)
         self.embed = embed
 

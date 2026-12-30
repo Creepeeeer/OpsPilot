@@ -99,6 +99,17 @@ Windows 上在仓库根打开两个 PowerShell 终端。需要 uv、Python 3.12 
 
 ## 隔离数据库测试
 
+普通知识库与固定手册演示分开启动。按 [配置表](docs/project-conventions.md) 在进程环境设置专属 PostgreSQL 和受控兼容服务，空占位见 backend/.env.example。模型开关启用后，导入文本及查询可能发送给配置的服务，只使用允许发送的材料。首次在 backend 运行 `uv run python -m app.main --init` 显式建表，随后用 `uv run python -m app.main` 启动普通 API，前端仍可通过 Vite 代理。普通 ASGI 对象 app.main:app 默认不加载配置。LIVE 始终关闭。
+
+| 普通入口配置 | 可用功能 |
+|---|---|
+| 无 | 状态接口 |
+| 已初始化的专属库 | 文档列表、按版本删除、BM25 |
+| 库与已启用的 Embedding | 增加导入、覆盖、向量与混合检索 |
+| 库与已启用的聊天 | 问答和回放诊断，未配置向量时按 BM25 检索 |
+
+以下测试由程序创建临时配置，使用本地 HTTP 替身，无需个人密钥。
+
 进入 backend 后执行 `uv run pytest -q` 只跑离线测试。显式数据库验收需要本机 Docker 和镜像 `pgvector/pgvector:0.8.1-pg17`。Windows 使用现有 WSL Docker 时先在 PowerShell 中执行 `$env:OPSPILOT_TEST_WSL='Ubuntu'`，本机原生 Docker 不设此变量。执行 `uv run python -m tests.database` 收集 tests/db_*.py。每次创建随机专属库、凭据和回环端口，探测引擎、扩展及余弦排序，结束自动停止并回收容器。异常退出仅对启动时打印的容器 ID 运行 docker stop，WSL 下加前缀 `wsl.exe -d Ubuntu --`。无法连库或未收集到测试时失败退出。
 
 ## 离线验证

@@ -10,7 +10,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.diagnosis.report import ObservationSummary
-from app.diagnosis.chat import configured_model, ProtocolError
+from app.diagnosis.chat import DiagnosisChat, ProtocolError
+from app.settings import Settings, resources
 from app.knowledge.answers import retrieve
 from app.diagnosis.workflow import (
     DependencyUnavailable, DiagnosisData, Model, Retriever, diagnose, diagnosis_data, diagnosis_steps,
@@ -64,8 +65,9 @@ class DiagnosisResponse(BaseModel):
     data: DiagnosisData
 
 
-def get_model() -> Model | None:
-    return configured_model()
+def get_model(request: Request = None) -> Model | None:
+    chat = getattr(request.app.state, "chat", None) if request else None
+    return DiagnosisChat(chat) if chat else None
 
 
 def get_retriever(request: Request) -> Retriever | None:
@@ -183,8 +185,8 @@ async def unavailable(request, exc):
     return _error(503, "DEPENDENCY_UNAVAILABLE", "知识库或模型服务不可用")
 
 
-def create_app(*, demo: bool = False) -> FastAPI:
-    instance = FastAPI(title="OpsPilot")
+def create_app(config: Settings | None = None, *, demo: bool = False) -> FastAPI:
+    instance = FastAPI(title="OpsPilot", lifespan=None if demo else resources(config or Settings()))
     instance.add_exception_handler(RequestValidationError, invalid_request)
     instance.include_router(router)
     if not demo:
@@ -197,3 +199,29 @@ def create_app(*, demo: bool = False) -> FastAPI:
 
 
 app = create_app()
+
+
+if __name__ == "__main__":
+    import argparse
+    import uvicorn
+    from app.knowledge.store import initialize
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--init", action="store_true")
+    parser.add_argument("--port", type=int, default=8091)
+    args = parser.parse_args()
+    ordinary = create_app(Settings.from_env())
+
+    async def run():
+        if args.init:
+            async with ordinary.router.lifespan_context(ordinary):
+                store = getattr(ordinary.state, "knowledge", None)
+                if not store or not store.embed:
+                    raise SystemExit("请先配置独立库和向量服务")
+                await initialize(store.engine, store.embed)
+                print("知识库已初始化")
+        else:
+            await uvicorn.Server(uvicorn.Config(ordinary, host="127.0.0.1", port=args.port)).serve()
+
+    # Windows 的 psycopg 异步连接需要 SelectorEventLoop。
+    asyncio.run(run(), loop_factory=asyncio.SelectorEventLoop)
