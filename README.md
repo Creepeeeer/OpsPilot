@@ -97,6 +97,10 @@ Windows 上在仓库根打开两个 PowerShell 终端。需要 uv、Python 3.12 
 | 工具与诊断 | 相同排队现象下区分原因，证据不足时停止 | 已接通 LangGraph、只读回放和报告核验，真实模型待接入 |
 | 回放与效果验证 | 对照固定用例，留下可重跑的报告和失败样本 | R01～R08 离线自动检查 8/8 通过，语义复核及真实模型评测待做 |
 
+## 隔离数据库测试
+
+进入 backend 后执行 `uv run pytest -q` 只跑离线测试。显式数据库验收需要本机 Docker 和镜像 `pgvector/pgvector:0.8.1-pg17`。Windows 使用现有 WSL Docker 时先在 PowerShell 中执行 `$env:OPSPILOT_TEST_WSL='Ubuntu'`，本机原生 Docker 不设此变量。执行 `uv run python -m tests.database` 收集 tests/db_*.py。每次创建随机专属库、凭据和回环端口，探测引擎、扩展及余弦排序，结束自动停止并回收容器。异常退出仅对启动时打印的容器 ID 运行 docker stop，WSL 下加前缀 `wsl.exe -d Ubuntu --`。无法连库或未收集到测试时失败退出。
+
 ## 离线验证
 
 从仓库根目录在 Windows PowerShell 运行全部场景并生成报告
