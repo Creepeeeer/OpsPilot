@@ -147,6 +147,13 @@ def _insufficient(
     return "现有证据不足以确认故障原因。", "缺少可核实的关联证据。", "核对任务受理、投递与消费记录。"
 
 
+_TOPICS = {
+    "CONSUMPTION_INTERRUPTED": ("消费者", "消费连接", "消费开关", "consumer"),
+    "DISPATCHER_DISABLED": ("投递器", "派发", "dispatcher"),
+    "SANDBOX_UNAVAILABLE": ("沙箱", "sandbox"),
+}
+
+
 def finalize(
     candidate: object,
     documents: Sequence[Citation],
@@ -180,6 +187,10 @@ def finalize(
                 stop_reason = "MISSING_EVIDENCE"
             elif _supports(proposal.claim, cited):
                 conclusion, unknown, check = _SUPPORTED[proposal.claim]
+                # 工具事实独立成立。正文缺少对应主题时不列作支撑，词面匹配仍需人工核对因果。
+                topics = _TOPICS[proposal.claim]
+                refs = [key for key in refs if key in items or
+                        any(t in docs[key].excerpt.lower() for t in topics)]
                 return VerifiedReport(
                     status="SUPPORTED", stop_reason="FINAL", conclusion=conclusion,
                     evidence_ids=refs, citations=[docs[key] for key in refs if key in docs],
