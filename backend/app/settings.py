@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import URL
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.meter import Prices
 from app.compatible import Chat, Embeddings, client
 from app.knowledge.store import Knowledge
 
@@ -19,6 +20,7 @@ class Settings:
     embed_model: str = ""
     dimension: int = 0
     trace_enabled: bool = False
+    prices: Prices | None = None
 
     @classmethod
     def from_env(cls):
@@ -43,6 +45,7 @@ def resources(config: Settings):
                     chat = Chat(http, config.chat_model)
                 if config.embed_model and 1 <= config.dimension <= 16000:
                     embed = Embeddings(http, config.embed_model, config.dimension)
+            app.state.prices = config.prices
             app.state.chat = chat
             if config.database:
                 engine = create_async_engine(config.database, hide_parameters=True)

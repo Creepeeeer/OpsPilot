@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 import httpx
 from langchain_core.messages import AIMessage, convert_to_openai_messages
 
+from app.meter import current
 from app.diagnosis.chat import DependencyUnavailable, ProtocolError
 from app.knowledge.store import validate_vectors
 
@@ -73,6 +74,8 @@ class Embeddings:
 
     async def __call__(self, texts):
         data = await post(self.http, "embeddings", model=self.model, input=texts)
+        if (meter := current.get()) and isinstance(data,dict) and isinstance(data.get("usage"),dict):
+            meter.tokens["embedding"].append(data["usage"].get("prompt_tokens"))
         rows = [None] * len(texts)
         try:
             # 使用响应中的 index 还原批次，不能假设服务端按输入顺序返回。

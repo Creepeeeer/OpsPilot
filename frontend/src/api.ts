@@ -40,7 +40,14 @@ export interface Reading extends Observation {
   elapsedMs: number | null
 }
 export type Step = { stage: 'RETRIEVED'; count: number } | Reading
-export interface Result { requestId: string; data: Report; input: Input; readings: Reading[] }
+export interface Metrics {
+  firstEventMs:number|null; elapsedMs:number; slowest:{stage:string;elapsedMs:number}|null
+  calls:Record<string,{attempts:number;success:number;failed:number;cancelled:number;elapsedMs:number}>
+  cacheHits:{bm25:number;tool:number}
+  tokens:Record<string,{known:number|null;reported:number;expected:number}>
+  amount:string|null;currency:string|null;gaps:string[]
+}
+export interface Result { metrics?:Metrics; requestId: string; data: Report; input: Input; readings: Reading[] }
 
 export function observationTime(o: Observation) {
   if (!o.observedAt) return '时间未知'
@@ -123,7 +130,7 @@ export async function diagnose(input: Input, signal: AbortSignal, onStep: (s: St
       if (payload.code !== 'OK' || payload.data?.caseId !== input.caseId ||
           !['SUPPORTED', 'INSUFFICIENT'].includes(payload.data.status))
         throw new Error('诊断报告无效')
-      return { input, requestId: id, data: payload.data, readings }
+      return { input, requestId: id, data: payload.data, readings, metrics:payload.metrics }
     }
   }
   throw new Error('连接提前结束，未收到最终报告')

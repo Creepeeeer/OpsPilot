@@ -64,6 +64,7 @@ class DiagnosisResponse(BaseModel):
     code: Literal["OK"] = "OK"
     message: Literal["ok"] = "ok"
     request_id: UUID = Field(default_factory=uuid4, serialization_alias="requestId")
+    metrics: dict
     data: DiagnosisData
 
 
@@ -116,11 +117,11 @@ async def diagnoses(
         return _error(404, "NOT_FOUND", "回放编号不存在")
     if model is None or search is None:
         return _error(503, "DEPENDENCY_UNAVAILABLE", "诊断模型或检索器未配置")
-    trace = Trace(getattr(request.app.state,"trace_sessions",None))
+    trace = Trace(getattr(request.app.state,"trace_sessions",None), prices=getattr(request.app.state,"prices",None))
     deps = dict(trace=trace, model=model, search=search, read=source.read, clock=source.clock,
                 window_minutes=body.window_minutes)
     if request.url.path.endswith("/stream"):
-        return EventStream(events(body.case_id, diagnosis_steps(body.question, **deps), trace.id),
+        return EventStream(events(body.case_id, diagnosis_steps(body.question, **deps), trace),
                            media_type="text/event-stream",
                            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
     response.headers["Cache-Control"] = "no-store"
@@ -128,7 +129,8 @@ async def diagnoses(
         state = await diagnose(body.question, **deps, disconnected=request.is_disconnected)
     except DependencyUnavailable:
         return _error(503, "DEPENDENCY_UNAVAILABLE", "上游服务不可用", trace.id)
-    return DiagnosisResponse(request_id=trace.id, data=diagnosis_data(body.case_id, state))
+    trace.meter.event()
+    return DiagnosisResponse(request_id=trace.id, metrics=trace.meter.summary(trace.steps), data=diagnosis_data(body.case_id, state))
 
 
 class EventStream(StreamingResponse):
@@ -151,10 +153,13 @@ class EventStream(StreamingResponse):
             await asyncio.gather(writer, listener, return_exceptions=True)
 
 
-async def events(case_id: str, steps, request_id):
+async def events(case_id: str, steps, trace):
 
     def event(name: str, **fields) -> str:
-        payload = json.dumps({"requestId": str(request_id), **fields}, ensure_ascii=False)
+        trace.meter.event()
+        if name in ("final","error"):
+            fields["metrics"] = trace.meter.summary(trace.steps)
+        payload = json.dumps({"requestId": str(trace.id), **fields}, ensure_ascii=False)
         return f"event: {name}\ndata: {payload}\n\n"
 
     published = set()

@@ -168,3 +168,9 @@ data: {"requestId":"req-008","id":"T1","tool":"getQueueStatus","status":"OK","su
 ## 本机诊断轨迹
 
 仅普通入口配置专属库、重跑 --init 并显式设置 OPSPILOT_TRACE_ENABLED=true 后启用。按响应 requestId 调用 GET /api/traces/{requestId} 只读查询，不重新执行。未启用、未找到及过期返回 404。data 含 status（COMPLETE、TIMEOUT、CANCELLED、ERROR、INCOMPLETE）、stopReason 和 steps。每步记录 seq、stage、elapsedMs、累计 modelCalls 和 toolAttempts，按需包含白名单工具名、工具状态及修订号。断连清理限 750 ms，写失败仅记 TRACE_WRITE_FAILED 和随机请求 ID。只在结束时一次落库，进程崩溃可能缺整条记录。仅显示七天内数据，新写入时清理过期记录并最多保留 200 条。
+
+## 请求计量
+
+诊断成功响应和 SSE 终态在 data 同级增加 metrics。知识库成功响应也带当前请求的 metrics。保留原 usage 口径。calls 分 chat、embedding（批）、rerank、tool，分别含 attempts、success、failed、cancelled、elapsedMs。cacheHits 区分 bm25 与 tool。elapsedMs 是从开始到响应组装的单调时钟差，不含网络传输，不累加重叠操作。firstEventMs 为首事件组装时间，同步诊断取最终响应时间。轨迹在落库前采样，未发事件时为 null。slowest 为耗时最长的已完成图阶段。
+
+tokens 按 input、output、embedding 分列已知和 known、已报告次数 reported、预期次数 expected。未报告为 null，零按零计。gaps 列缺失项。仅允许服务端显式注入 Settings.prices（Prices 的 currency、tokens_per_unit、input、output、embedding、rerank_per_call）。本地工具不计费。按十进制计算，缺用量或价格则 amount 为 null。前端可在诊断结果展开查看。

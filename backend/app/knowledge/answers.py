@@ -2,6 +2,7 @@ import asyncio
 import json
 import re
 
+from app.meter import measure, chat_usage
 from app.retrieval.ranking import tokenize
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -86,9 +87,10 @@ async def answer(question: str, docs: list[Citation], chat: ChatClient | None):
         HumanMessage(content=json.dumps(payload, ensure_ascii=False)),
     ]
     try:
-        with tracing_context(enabled=False, parent=False):
+        with measure("chat"), tracing_context(enabled=False, parent=False):
             async with asyncio.timeout(30):
                 reply = await chat.ainvoke(messages)
+                chat_usage(reply)
         if reply.tool_calls or reply.invalid_tool_calls or not isinstance(reply.content, str):
             raise ProtocolError
         draft = Draft.model_validate_json(reply.content)

@@ -8,13 +8,15 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
+from app.meter import Meter, current
 from app.tools.observations import LogQuery, QueueQuery, ServiceQuery
 
 TOOLS = {cls.tool for cls in (LogQuery, QueueQuery, ServiceQuery)}
 
 
 class Trace:
-    def __init__(self, sessions=None, clock=perf_counter):
+    def __init__(self, sessions=None, clock=perf_counter, prices=None):
+        self.meter = Meter(prices, clock)
         self.id = uuid4()
         self.sessions = sessions
         self.clock = clock
@@ -43,6 +45,7 @@ class Trace:
 
     @asynccontextmanager
     async def record(self):
+        token = current.set(self.meter)
         try:
             yield
         except (asyncio.CancelledError, GeneratorExit):
@@ -52,6 +55,7 @@ class Trace:
             self.status = "ERROR"
             raise
         finally:
+            current.reset(token)
             if self.sessions:
                 try:
                     async with asyncio.timeout(.75):
@@ -60,7 +64,7 @@ class Trace:
                     logging.getLogger(__name__).warning("TRACE_WRITE_FAILED %s", self.id)
 
     async def save(self):
-        data = dict(status=self.status, stopReason=self.reason, steps=self.steps)
+        data = dict(status=self.status, stopReason=self.reason, steps=self.steps, metrics=self.meter.summary(self.steps))
         async with self.sessions.begin() as session:
             # 串行化保留上限的检查，主键保证重复写入不产生第二个终态。
             await session.execute(text("LOCK TABLE diagnosis_trace IN SHARE ROW EXCLUSIVE MODE"))

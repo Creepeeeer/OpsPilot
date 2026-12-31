@@ -22,7 +22,9 @@ async def test_documents(engine):
         async def post(title, data=b"one", rev=None):
             fields = {"documentId":item["id"], "expectedRevision":rev} if rev else {}
             return await client.post(url, data={"sourceKey":"test", "title":title, **fields}, files={"file":("x.md", data)})
-        item = (await post("first")).json()["data"]
+        created = (await post("first")).json()
+        assert created["metrics"]["calls"]["embedding"]["success"] == 1
+        item = created["data"]
         assert item["action"] == "CREATED"
         assert (await post("first")).json()["data"]["action"] == "UNCHANGED"
         assert embed.batches == [1, 1]

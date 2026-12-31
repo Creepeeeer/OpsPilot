@@ -66,6 +66,13 @@ async def test_rerank(engine):
         assert result["rerankApplied"] and hit["id"]=="D1" and hit["keywordRank"]==6
         assert hit["revision"]==1 and hit["rerankScore"]==1 and len(result["hits"])==5
         assert calls == [dict(query="queue",documents=[f"queue {i}" for i in range(6)])]
-        fallback = await search(store,q)
+        from app.meter import Meter, current
+        meter = Meter()
+        token = current.set(meter)
+        try:
+            fallback = await search(store,q)
+        finally:
+            current.reset(token)
+        assert meter.cache["bm25"] == 1 and meter.calls["rerank"]["failed"] == 1
         assert not fallback["rerankApplied"] and fallback["warnings"]==["RERANK_UNAVAILABLE"]
         assert first["hits"] == fallback["hits"]

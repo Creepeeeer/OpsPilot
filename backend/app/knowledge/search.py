@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy import text
 
+from app.meter import measure, cache_hit
 from app.diagnosis.chat import DependencyUnavailable, ProtocolError
 from app.knowledge.store import Knowledge, Problem, vectors
 from app.retrieval.ranking import bm25, build_bm25, rrf
@@ -45,6 +46,7 @@ async def index_for(store, session):
     async with store.index_lock:
         cached = store.cached_index
         if store.cache_limit and cached and cached[0] == key:
+            cache_hit("bm25")
             return cached[1]
         if key in store.index_tasks:
             return store.index_tasks[key]
@@ -94,11 +96,12 @@ async def rescore(reranker, query: str, documents: list[str], timeout=2.0):
     if not documents:
         return []
     try:
-        async with asyncio.timeout(timeout):
-            raw = await reranker(query=query, documents=[s[:600] for s in documents[:20]])
-        scores = TypeAdapter(list[Score]).validate_python(raw, strict=True)
-        if sorted(s.index for s in scores) != list(range(min(len(documents), 20))):
-            return None
+        with measure("rerank"):
+            async with asyncio.timeout(timeout):
+                raw = await reranker(query=query, documents=[s[:600] for s in documents[:20]])
+            scores = TypeAdapter(list[Score]).validate_python(raw, strict=True)
+            if sorted(s.index for s in scores) != list(range(min(len(documents), 20))):
+                raise ValueError("精排编号不完整")
         # 先恢复原始名次，再稳定降序，避免服务端乱序改变平分项。
         return sorted(sorted(scores, key=lambda s:s.index), key=lambda s:-s.score)
     except (ValueError, OSError, DependencyUnavailable, ProtocolError):

@@ -197,6 +197,16 @@ async function start() {
               <span>Token 入 / 出 {{ tokens(report.usage) }}</span>
               <code>{{ report.stopReason }}</code>
             </footer>
+            <details v-if="result?.metrics" class="meter">
+              <summary>请求用量 · 首事件 {{ duration(result.metrics.firstEventMs) }} · 总耗时 {{ duration(result.metrics.elapsedMs) }}</summary>
+              <p>最慢阶段 {{ result.metrics.slowest?.stage }} {{ duration(result.metrics.slowest?.elapsedMs ?? null) }}</p>
+              <p v-for="(c,key) in result.metrics.calls" :key="key">{{ key }} · {{ c.attempts }} 次 · 成功 {{ c.success }} · 失败 {{ c.failed }} · 取消 {{ c.cancelled }} · {{ duration(c.elapsedMs) }}</p>
+              <p>命中缓存 · BM25 {{ result.metrics.cacheHits.bm25 }} · 工具 {{ result.metrics.cacheHits.tool }}</p>
+              <p v-for="(v,k) in result.metrics.tokens" :key="k">{{ k }} Token · {{ v.known ?? '未知' }}（已报告 {{ v.reported }}/{{ v.expected }}）</p>
+              <p>费用 {{ result.metrics.amount===null ? '未知' : result.metrics.amount+' '+result.metrics.currency }}</p>
+              <p v-if="result.metrics.gaps.length">缺少计量项 · {{ result.metrics.gaps.join('、') }}</p>
+              <code>{{ result.requestId }}</code>
+            </details>
           </template>
           <div v-else class="waiting">
             <SquareTerminal/><div><strong>{{ busy ? '正在核验现场证据…' : '等待发起诊断' }}</strong>
@@ -209,3 +219,9 @@ async function start() {
     <div class="note"><ListChecks/>{{ knowledge ? '普通模式 · 文档修改会保存至配置的知识库，现场观测仍使用回放。' : '本地回放环境，仅使用模拟观测，不会对真实服务执行操作。' }}</div>
   </main>
 </template>
+
+<style scoped>
+.meter {margin-top:16px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+.meter summary {color:var(--blue);cursor:pointer;font-weight:600}
+.meter p {margin:8px 0}
+</style>

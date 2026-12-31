@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+from app.meter import measure
 from app.diagnosis.chat import DependencyUnavailable
 from app.knowledge.chunking import chunk_document, content_hash, normalize_document
 
@@ -46,7 +47,8 @@ def validate_vectors(rows, count: int, dimension: int):
 
 async def vectors(embed: Embedder, texts: list[str]):
     try:
-        return validate_vectors(await embed(texts), len(texts), embed.dimension)
+        with measure("embedding"):
+            return validate_vectors(await embed(texts), len(texts), embed.dimension)
     except (OSError, TimeoutError):
         raise DependencyUnavailable from None
 

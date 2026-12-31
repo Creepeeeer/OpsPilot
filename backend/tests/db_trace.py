@@ -19,6 +19,14 @@ async def test_history(database, caplog):
     async with stack(database,trace=True) as (app, ai, client, config):
         payload = BODY | {"question":"PRIVATE_MARK 诊断"}
         a,b = await asyncio.gather(client.post(URL,json=payload), client.post(URL+"/stream",json=payload))
+        for reply in (a.json(),parse(b)[-1][1]):
+            stats = reply["metrics"]
+            assert stats["calls"]["chat"]["success"] == reply["data"]["usage"]["modelCalls"] == 3
+            assert stats["calls"]["tool"]["success"] == 2
+            assert stats["calls"]["embedding"]["attempts"] == 1
+            assert stats["amount"] is None and stats["tokens"]["input"]["known"] == 21
+            assert stats["tokens"]["output"]["known"] == 0
+            assert 0 <= stats["firstEventMs"] <= stats["elapsedMs"]
         ids = [a.json()["requestId"],parse(b)[-1][1]["requestId"]]
         assert ids[0] != ids[1]
         sessions = app.state.trace_sessions
@@ -62,6 +70,7 @@ async def test_cancel_and_failure(database,caplog):
             async with asyncio.timeout(3):
                 while not (result:=await c.get(PATH+key)).is_success:
                     await asyncio.sleep(.03)
+            assert result.json()["data"]["metrics"]["calls"]["chat"]["cancelled"]==1
             assert result.json()["data"]["status"]=="CANCELLED" and len(ai.chats)==1
         finally:
             ai.release.set()

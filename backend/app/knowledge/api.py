@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Form, Path, Query, Request, Response, UploadFile
 
+from app.meter import Meter, current
 from app.diagnosis.chat import DependencyUnavailable
 from app.knowledge.store import Knowledge, Problem
 from app.knowledge.search import Search, search
@@ -12,19 +13,25 @@ router = APIRouter()
 MAX_BYTES = 1024 * 1024
 
 
-def knowledge(request: Request, response: Response) -> Knowledge:
+async def knowledge(request: Request, response: Response):
     response.headers["Cache-Control"] = "no-store"
     store = getattr(request.app.state, "knowledge", None)
     if store is None:
         raise DependencyUnavailable
-    return store
+    token = current.set(Meter(getattr(request.app.state,"prices",None)))
+    try:
+        yield store
+    finally:
+        current.reset(token)
 
 
 Store = Annotated[Knowledge, Depends(knowledge)]
 
 
 def ok(data):
-    return {"code": "OK", "message": "ok", "requestId": str(uuid4()), "data": data}
+    meter = current.get()
+    extra = {"metrics":meter.summary()} if meter else {}
+    return {**extra, "code": "OK", "message": "ok", "requestId": str(uuid4()), "data": data}
 
 
 @router.post("/api/answers")
