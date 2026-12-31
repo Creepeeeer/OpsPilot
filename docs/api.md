@@ -21,7 +21,7 @@
 
 ### 状态与导入
 
-普通应用的 `GET /api/capabilities` 返回 mode=KNOWLEDGE 及 readable、embedding、chat、replay 四个配置能力布尔值，不探测外部依赖。导入需要前两项同时启用。固定演示使用独立 `GET /api/demo`。未识别实例不允许发起写操作。
+普通应用的 `GET /api/capabilities` 返回 mode=KNOWLEDGE 及 readable、embedding、chat、replay 四个配置能力布尔值，以及和演示共用的公开 cases（caseId、question）与 logWindows，不探测外部依赖。导入需要前两项同时启用。固定演示使用独立 `GET /api/demo`。未识别实例不允许发起写操作。
 
 `GET /api/status` 仅检查应用进程能响应，HTTP 200。不能据此判断模型、数据库或 Worker 可用。
 

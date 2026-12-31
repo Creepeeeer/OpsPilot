@@ -87,3 +87,34 @@ async def test_quote(body, quote, ok):
     assert result["citations"] == ([doc] if ok else [])
     chat.bind_tools.assert_not_called()
     chat.ainvoke.assert_awaited_once()
+
+
+@pytest.mark.parametrize("question,quote,ok", [
+    ("Collector 的周期是多少","Collector 正常，Exporter 的周期为 8 秒。",False),
+    ("采集器的周期是多少","发送器的周期是 8 秒。",False),
+    ("采集器的周期是多少","发送器的周期是 8 秒，采集器的周期为 8 秒。",True),
+    ("Collector 的周期是多少","Collector 的周期是 8 秒，Exporter 的周期是 12 秒。",True),
+    ("READY代表什么？","READY 表示任务已就绪。",True),
+    ("READY 是什么意思?","READY 表示任务已就绪。",True),
+    ("READY 表示什么","NOTREADY 代表等待。",False),
+    ("READY 表示什么","记录了 READY。",False),
+])
+async def test_subject(question,quote,ok):
+    doc = (await search_runbook("PENDING"))[0].model_copy(update={"excerpt":quote})
+    draft = {"answer":quote,"citations":["D1"]}
+    chat = chat_stub(return_value=AIMessage(content=json.dumps(draft)))
+    data = await answer(question,[doc],chat)
+    assert data["status"] == ("SUPPORTED" if ok else "INSUFFICIENT")
+    assert data["citations"]==([doc] if ok else [])
+
+
+@pytest.mark.parametrize("other,ok", [
+    ("Worker 的周期是 53 秒。",False),("Scheduler 的周期是 53 秒。",True),
+    ("Worker 的周期在夜间为 53 秒。",True),
+])
+async def test_other_evidence(other,ok):
+    doc = (await search_runbook("PENDING"))[0].model_copy(update={"excerpt":"Worker 的周期为 37 秒。"})
+    another = doc.model_copy(update={"excerpt":other,"id":"D2"})
+    chat = chat_stub(return_value=AIMessage(content=json.dumps({"answer":doc.excerpt,"citations":["D1"]})))
+    for docs in ([doc,another],[another,doc]):
+        assert (await answer("Worker 的周期是多少",docs,chat))["status"] == ("SUPPORTED" if ok else "INSUFFICIENT")

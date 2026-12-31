@@ -26,6 +26,17 @@ class Question(BaseModel):
         return self
 
     @property
+    def subject(self):
+        # 仅在省略主语时继承最近的明确对象。历史问题不参与摘录核验。
+        for question in [self.question, *reversed(self.history)]:
+            match = re.match(r"(?:那|那么)?([A-Za-z][\w.-]*?(?=\s|的|超时)|[\u4e00-\u9fff]{2,12}(?=的))", question, re.ASCII)
+            if match:
+                return match[1]
+            if not question.startswith(("那","它","该","如果")):
+                break
+        return ""
+
+    @property
     def query(self):
         return " ".join([*self.history, self.question])
 
@@ -43,7 +54,7 @@ async def retrieve(store: Knowledge, question: str) -> list[Citation]:
     return [Citation.model_validate({k:v for k,v in hit.items() if k in fields}) for hit in result["hits"]]
 
 
-def supported(question: str, quote: str, doc: Citation, visible: list[Citation]) -> bool:
+def supported(question: str, quote: str, doc: Citation, visible: list[Citation], subject="") -> bool:
     # 按完整句界核对原文，不能从“不是 37 秒”里单独截取“是 37 秒”。
     def sentences(text):
         return [s.strip() for s in re.split(r"(?<=[。！？!?])|\n", text) if s.strip()]
@@ -59,14 +70,24 @@ def supported(question: str, quote: str, doc: Citation, visible: list[Citation])
         return False
     if re.search(r"谁|哪位", question) and not re.search(r"由\S+|负责人|责任人|负责处理", quote):
         return False
+    definition = re.fullmatch(r"\s*([a-zA-Z][a-zA-Z0-9_-]*)\s*(?:表示|是|代表|意味着|指)(?:的)?(?:什么|啥)(?:意思|含义)?[？?。]?", question)
+    if definition:
+        if not re.search(r"(?<![a-zA-Z0-9_])"+re.escape(definition[1])+r"\s*(?:只|仅)?(?:说明|表示|是|代表|意味着|指|：|:).+", quote, re.I):
+            return False
+    elif subject and not re.search(r"(?<![a-zA-Z0-9_])"+re.escape(subject)+r"(?![a-zA-Z0-9_])",quote,re.I):
+        return False
     focus = question.rsplit("的", 1)[-1].strip(" ？?")
     attr = re.sub(r"(?:是|为)?(?:多少|什么|几秒|多久)$", "", focus)
-    if (focus != attr or "的" in question) and len(attr) >= 2 and attr.casefold() not in quote.casefold():
-        return False
+    if not definition and (focus != attr or "的" in question) and len(attr) >= 2:
+        clauses = re.split(r"[,，;；]",quote)
+        if not any(attr.casefold() in c.casefold() and subject.casefold() in c.casefold()
+                   and (focus == attr or re.search(r"\d",c)) for c in clauses):
+            return False
 
     # 对可见文本中同一表述的数值、单位及极性冲突保守拒答，不作通用语义推断。
     def signature(sentence):
         text = re.sub(r"\s+|[。！？!?]|并非|不|未|没|禁止", "", sentence)
+        text = re.sub(r"[为是](?=\d)", "=", text.casefold())
         return re.sub(r"\d+(?:\.\d+)?(?:毫秒|分钟|小时|秒|天|ms|s)?", "#", text)
 
     key = signature(quote)
@@ -75,7 +96,8 @@ def supported(question: str, quote: str, doc: Citation, visible: list[Citation])
                for item in visible for s in sentences(item.excerpt))
 
 
-async def answer(question: str, docs: list[Citation], chat: ChatClient | None):
+async def answer(question: str, docs: list[Citation], chat: ChatClient | None, *, subject=""):
+    subject = subject or Question(question=question).subject
     insufficient = {"status":"INSUFFICIENT", "answer":"现有文档证据不足，请补充对象、条件或相关资料。", "citations":[]}
     # 只使用本次检索的快照，去重后不重排编号，也不在生成后回查数据库。
     visible = {}
@@ -113,7 +135,7 @@ async def answer(question: str, docs: list[Citation], chat: ChatClient | None):
         raise Problem(502, "INVALID_EVIDENCE", "回答引用了本次检索之外的证据")
     quotes = draft.answer.splitlines()
     if len(quotes) != len(draft.citations) or not all(
-        supported(question, quote, visible[key], list(visible.values()))
+        supported(question, quote, visible[key], list(visible.values()), subject)
         for quote, key in zip(quotes, draft.citations, strict=True)
     ):
         return insufficient

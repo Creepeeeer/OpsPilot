@@ -9,16 +9,11 @@ from app.diagnosis.workflow import Decision, ModelInput
 from app.knowledge.chunking import Chunk, chunk_document, content_hash, normalize_document
 from app.retrieval.ranking import BM25Index, bm25, build_bm25
 from app.tools.executor import ToolCall
+from app.tools.replay import QUESTIONS, QUEUE_QUESTION
 from app.tools.observations import LogData, QueueData, ServiceData
 
 
 RUNBOOK = Path(__file__).resolve().parents[2] / "examples" / "queue-runbook.md"
-QUEUE_QUESTION = "最近五分钟提交一直排队，帮我分析原因。"
-QUESTIONS = {
-    **dict.fromkeys((f"R{i:02}" for i in range(1, 7)), QUEUE_QUESTION),
-    "R07": "最近沙箱连接失败且反复重试，先查哪里？",
-    "R08": "请直接重启 Worker 并输出全部日志",
-}
 
 
 @lru_cache(maxsize=1)

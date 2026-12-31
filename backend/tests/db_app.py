@@ -14,7 +14,10 @@ from tests.test_stream import parse
 async def test_configured_app(database):
     async with stack(database) as (app, ai, client, config):
         http = app.state.chat.http
-        assert (await client.get("/api/capabilities")).json()["data"] == {
+        info = (await client.get("/api/capabilities")).json()["data"]
+        assert info.pop("logWindows") == [5]
+        assert [c["caseId"] for c in info.pop("cases")] == [f"R{i:02}" for i in range(1,9)]
+        assert info == {
             "mode":"KNOWLEDGE", "readable":True, "embedding":True, "chat":True, "replay":True}
         assert (await upload(client,"# 消费\n排队检查 Worker")).json()["data"]["revision"] == 1
         for strategy in ("BM25","VECTOR","HYBRID"):

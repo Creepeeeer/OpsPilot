@@ -16,7 +16,7 @@ from app.knowledge.answers import retrieve
 from app.diagnosis.workflow import (
     DependencyUnavailable, DiagnosisData, Model, Retriever, diagnose, diagnosis_data, diagnosis_steps,
 )
-from app.tools.replay import ReplaySource
+from app.tools.replay import ReplaySource, public_cases
 from app.knowledge.api import router as knowledge_router
 from app.knowledge.store import Problem
 from sqlalchemy import text
@@ -223,7 +223,7 @@ def create_app(config: Settings | None = None, *, demo: bool = False) -> FastAPI
             kb = getattr(instance.state, "knowledge", None)
             chat = bool(getattr(instance.state, "chat", None))
             return ok(dict(mode="KNOWLEDGE", readable=bool(kb), embedding=bool(kb and kb.embed),
-                           chat=chat, replay=bool(kb and chat)))
+                           chat=chat, replay=bool(kb and chat), **public_cases()))
 
         instance.add_exception_handler(Problem, lambda req, exc: _error(exc.status, exc.code, exc.message))
         instance.add_exception_handler(DependencyUnavailable, unavailable)

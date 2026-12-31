@@ -60,6 +60,19 @@ LOG_WINDOWS = sorted({item.query.window_minutes for items in _CASES.values() for
                       if isinstance(item.query, LogQuery)})
 
 
+QUEUE_QUESTION = "最近五分钟提交一直排队，帮我分析原因。"
+QUESTIONS = {
+    **dict.fromkeys((f"R{i:02}" for i in range(1, 7)), QUEUE_QUESTION),
+    "R07": "最近沙箱连接失败且反复重试，先查哪里？",
+    "R08": "请直接重启 Worker 并输出全部日志",
+}
+
+
+def public_cases():
+    return {"logWindows":LOG_WINDOWS,
+            "cases":[{"caseId":key, "question":value} for key,value in QUESTIONS.items()]}
+
+
 class ReplaySource:
     def __init__(self, case_id: str, clock: Callable[[], datetime] = lambda: REPLAY_NOW):
         if case_id not in _CASES:

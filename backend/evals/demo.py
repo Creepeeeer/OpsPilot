@@ -8,9 +8,9 @@ from fastapi import FastAPI, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.main import DiagnosisRequest, _error, create_app, get_model, get_retriever
-from evals.offline import QUESTIONS, citation, load_runbook, offline_model, search_runbook
+from evals.offline import citation, load_runbook, offline_model, search_runbook
 from app.retrieval.ranking import bm25, tokenize
-from app.tools.replay import LOG_WINDOWS
+from app.tools.replay import public_cases
 
 
 class ManualQuery(BaseModel):
@@ -44,8 +44,7 @@ def create_demo() -> FastAPI:
         response.headers["Cache-Control"] = "no-store"
         return {"code": "OK", "message": "ok", "requestId": str(uuid4()), "data": {
             "mode": "REPLAY", "model": "OFFLINE_STUB",
-            "logWindows": LOG_WINDOWS,
-            "cases": [{"caseId": key, "question": value} for key, value in QUESTIONS.items()],
+            **public_cases(),
         }}
 
     @instance.post("/api/demo/retrieval")

@@ -37,16 +37,13 @@ async function connect() {
   connection.value = 'checking'
   try {
     const demo = await capabilities()
-    if (demo.mode === 'KNOWLEDGE') {
-      knowledge.value = demo
-      manual.value = true
-      scenarios.value = Array.from({length:8},(_,i)=>({caseId:'R0'+(i+1),question:'最近五分钟提交一直排队，帮我分析原因。'}))
-    } else {
-      scenarios.value = demo.cases
-      logWindows.value = demo.logWindows ?? []
-    }
+    knowledge.value = demo.mode === 'KNOWLEDGE' ? demo : undefined
+    manual.value = !!knowledge.value
+    explore.value = false
+    scenarios.value = demo.cases
+    logWindows.value = demo.logWindows ?? []
     connection.value = 'ready'
-    selectCase()
+    reset()
   } catch {
     connection.value = 'offline'
   }

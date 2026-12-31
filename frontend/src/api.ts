@@ -56,6 +56,7 @@ export function observationTime(o: Observation) {
 }
 
 export interface KnowledgeMode {
+  cases: Scenario[]; logWindows: number[]
   mode: 'KNOWLEDGE'; readable: boolean; embedding: boolean; chat: boolean; replay: boolean
 }
 export async function capabilities(): Promise<KnowledgeMode | { mode:'REPLAY'; cases: Scenario[]; logWindows?: number[] }> {
@@ -64,6 +65,7 @@ export async function capabilities(): Promise<KnowledgeMode | { mode:'REPLAY'; c
     const ordinary = await fetch('/api/capabilities', {cache:'no-store',signal:AbortSignal.timeout(5000)})
     const body = await ordinary.json()
     if (!ordinary.ok || body.code !== 'OK' || body.data?.mode !== 'KNOWLEDGE' ||
+        !Array.isArray(body.data.cases) || !body.data.cases.length || !Array.isArray(body.data.logWindows) ||
         !['readable','embedding','chat','replay'].every(k => typeof body.data[k] === 'boolean'))
       throw new Error('未识别知识库服务')
     return body.data

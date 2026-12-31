@@ -1,3 +1,4 @@
+import {checkCases} from './scenarios.mjs'
 import { test, expect } from '@playwright/test'
 
 const title = '合成校准规则'
@@ -200,4 +201,9 @@ test('仅主动勾选后展示关键词降级结果',async ({page})=>{
   await page.getByRole('checkbox',{name:/允许仅查关键词/}).check()
   await search.click()
   await expect(page.getByRole('alert')).toContainText('仅展示 BM25')
+})
+
+test('普通模式公开案例与实际请求',async({page})=>{
+  await page.getByRole('button',{name:'故障诊断'}).click()
+  await checkCases(page)
 })

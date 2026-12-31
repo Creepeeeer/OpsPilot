@@ -43,7 +43,7 @@ async def ask(store: Store, body: Question, request: Request):
     if re.fullmatch(r"(?:那|这|它|然后|为什么|个|怎么办|呢|吗|[ ？！?。])+", body.question):
         return ok({"status":"INSUFFICIENT","answer":"请补充具体对象和故障条件。","citations":[]})
     docs = await citations(store, body.query)
-    return ok(await answer(body.question, docs, getattr(request.app.state, "chat", None)))
+    return ok(await answer(body.question, docs, getattr(request.app.state, "chat", None), subject=body.subject))
 
 
 @router.post("/api/retrieval/search")

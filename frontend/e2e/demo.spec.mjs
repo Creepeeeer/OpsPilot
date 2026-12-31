@@ -1,3 +1,4 @@
+import {checkCases} from './scenarios.mjs'
 import { expect, test } from '@playwright/test'
 
 const button = (page, name) => page.getByRole('button', {name, exact:true})
@@ -92,3 +93,5 @@ test('窄屏 · 日志窗口、长标识与键盘操作', async ({page}) => {
   await expect(page.getByText(/问题或观测窗口不同/)).toBeVisible()
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+test('演示模式公开案例与实际请求',async({page})=>checkCases(page))
