@@ -207,3 +207,68 @@ test('普通模式公开案例与实际请求',async({page})=>{
   await page.getByRole('button',{name:'故障诊断'}).click()
   await checkCases(page)
 })
+
+async function diagnose(page) {
+  await page.getByRole('button',{name:'开始诊断'}).click()
+  await expect(page.getByText('核验完成')).toBeVisible()
+}
+
+test('真实轨迹逐步对齐，折叠复用且不重跑', async({page})=>{
+  await page.getByRole('button',{name:'故障诊断'}).click()
+  const calls = []
+  page.on('request', r=>calls.push(new URL(r.url()).pathname))
+  await diagnose(page)
+  expect(calls).toEqual(['/api/diagnoses/stream'])
+  const summary = page.locator('.meter summary')
+  const response = page.waitForResponse('**/api/traces/*')
+  await summary.click()
+  const {requestId,data} = await (await response).json()
+  expect(data.status).toBe('COMPLETE')
+  const rows = page.locator('.meter li')
+  await expect(rows).toHaveCount(data.steps.length)
+  for(const step of data.steps){
+    const row = rows.nth(step.seq-1)
+    await expect(row).toHaveAttribute('data-stage',step.stage)
+    await expect(row.locator('b')).toHaveText(step.elapsedMs+' ms')
+    if(step.status) await expect(row).toContainText(step.status)
+  }
+  await summary.click()
+  await summary.click()
+  await expect(rows.first()).toBeVisible()
+  expect(calls).toEqual(['/api/diagnoses/stream','/api/traces/'+requestId])
+})
+
+test('受控轨迹缺失、超时与换例取消，报告保留', async({page})=>{
+  await page.getByRole('button',{name:'故障诊断'}).click()
+  let i=0, release
+  const gate = new Promise(resolve=>{release=resolve})
+  await page.route('**/api/traces/*',async route=>{
+    const requestId=route.request().url().split('/').pop()
+    const n=++i
+    if(n===1) return route.fulfill({status:404})
+    if(n===2) return route.fulfill({json:{code:'OK',requestId,data:{steps:[]}}})
+    if(n===3 || n===4) await gate
+    return route.fulfill({json:{code:'OK',requestId,data:{steps:[
+      {seq:2,stage:'finalize'}, {seq:1,stage:'retrieve',elapsedMs:n===5 ? 0 : 9123},
+    ]}}})
+  })
+  await diagnose(page)
+  const summary=page.locator('.meter summary')
+  await summary.click()
+  const retry=page.getByText('重试查询')
+  await expect(page.getByText(/未启用或已过期/)).toBeVisible()
+  await retry.click()
+  await expect(page.getByText(/轨迹缺失/)).toBeVisible()
+  await retry.click()
+  await expect(page.getByText(/轨迹查询超时/)).toBeVisible({timeout:7000})
+  await expect(page.locator('.conclusion')).toBeVisible()
+  await retry.click()
+  await expect.poll(()=>i).toBe(4)
+  await page.getByLabel('回放案例').selectOption({label:'R02'})
+  await diagnose(page)
+  await summary.click()
+  const times=page.locator('.meter li b')
+  await expect(times).toHaveText(['0 ms','未知'])
+  release()
+  await expect(times).toHaveText(['0 ms','未知'])
+})

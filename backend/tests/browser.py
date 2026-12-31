@@ -12,7 +12,7 @@ from tests.stack import stack
 
 
 async def run(database):
-    async with stack(database) as (app, ai, client, config):
+    async with stack(database, trace=True) as (app, ai, client, config):
         mount_ui(app)
         marker = secrets.token_hex(10)
 

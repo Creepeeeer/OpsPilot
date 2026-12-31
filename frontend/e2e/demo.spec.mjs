@@ -17,6 +17,8 @@ test.beforeEach(async ({page, request}) => {
 })
 
 test('真实回放 · 请求隔离、固定、手册与三例对比', async ({ page }) => {
+  const traces = []
+  page.on('request', r => { if(r.url().includes('/api/traces/')) traces.push(r.url()) })
   const posts = []
   page.on('request', r => {
     if (r.method() === 'POST' && new URL(r.url()).pathname.startsWith('/api/diagnoses'))
@@ -38,6 +40,8 @@ test('真实回放 · 请求隔离、固定、手册与三例对比', async ({ p
   await expect(meter).toContainText('tool · 2 次')
   await expect(meter).toContainText('费用 未知')
   await meter.locator('summary').click()
+  await expect(meter).not.toHaveAttribute('open','')
+  expect(traces).toEqual([])
   await button(page,'固定本次结果').click()
   await button(page,'手册检索').click()
   const search = page.getByLabel('查询手册')
