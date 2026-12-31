@@ -60,7 +60,7 @@ class LocalAI:
             msg["content"] = json.dumps({"claim":"CONSUMPTION_INTERRUPTED" if stopped else "INSUFFICIENT",
                                           "evidenceIds":[r["id"] for r in replies if r["id"]]})
         else:
-            msg["content"] = json.dumps({"answer": docs[0]["excerpt"],
+            msg["content"] = json.dumps({"answer": docs[0]["excerpt"].splitlines()[0],
                                           "citations":["D99" if self.bad_ref else docs[0]["id"]]})
         return {"choices":[{"message":msg}], "usage":{"prompt_tokens":7,"completion_tokens":0}}
 

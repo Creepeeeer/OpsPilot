@@ -72,8 +72,10 @@ query 去空白后 1～1000 字符。strategy 支持 VECTOR、BM25、HYBRID，�
 `POST /api/answers` 接收 `{"question":"PENDING 表示什么？"}`。question 去空白后 1～1000 字符。下方为 data 示例。
 
 ```json
-{"status":"SUPPORTED","answer":"任务仍在等待领取，是否投递需另查。","citations":[{"id":"D1","documentId":"12","revision":1,"chunkId":"43","sourceKey":"creepoj-queue","sectionPath":"排队排障 / 投递环节","excerpt":"PENDING 只说明任务没有被成功领取。"}]}
+{"status":"SUPPORTED","answer":"PENDING 只说明任务没有被成功领取。","citations":[{"id":"D1","documentId":"12","revision":1,"chunkId":"43","sourceKey":"creepoj-queue","sectionPath":"排队排障 / 投递环节","excerpt":"PENDING 只说明任务没有被成功领取。"}]}
 ```
+
+模型 answer 每行必须是本轮可见的完整原句，按行对应 citations 中的一个编号，服务端逐句核验后才返回摘录，引用按首次出现去重。缺少词项关联、检测到同句数值或否定冲突时保守拒答。词项重合不能证明语义相关，复杂冲突仍需人工复核。
 
 若没有可支持回答的文档，返回 `INSUFFICIENT` 和空引用，说明缺口。纯问答不查询运行状态。
 

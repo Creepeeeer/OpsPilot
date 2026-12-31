@@ -87,7 +87,7 @@ function submit(action:'search'|'compare'|'ask') {
     <p class="error" role="alert" v-if="problem">{{ problem }}</p>
     <div v-if="answered" class="grid">
       <article class="panel"><h2><MessageSquare/>{{ answered.status==='SUPPORTED' ? '文档回答' : '证据不足' }}</h2>
-        <p class="hint">{{ asked }}</p><p class="answer">{{ answered.answer }}</p>
+        <p class="hint">{{ asked }}</p><small v-if="answered.status==='SUPPORTED'">原文摘录 · 适用条件请核对引用</small><p class="answer">{{ answered.answer }}</p>
       </article>
       <Evidence v-if="answered.citations.length" documents-only :report="{citations:answered.citations,observations:[]}"/>
     </div>
