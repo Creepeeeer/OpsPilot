@@ -1,6 +1,7 @@
 import asyncio
+from app.diagnosis.trace import Trace
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import aclosing
+from contextlib import AsyncExitStack, aclosing
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
@@ -246,8 +247,10 @@ _GRAPH = _compile()
 async def diagnosis_steps(
     question: str, *, model: Model, search: Retriever,
     read: Callable[[Query], Awaitable[Observation]], clock: Callable[[], datetime],
+    trace: Trace | None = None,
     window_minutes: int = 5, disconnected: Callable[[], Awaitable[bool]] | None = None,
 ) -> AsyncIterator[DiagnosisState]:
+    trace = trace or Trace()
     start = perf_counter()
     executor = ToolExecutor(read, clock=clock, window_minutes=window_minutes)
     ctx = _Context(model, search, executor, clock, window_minutes, disconnected)
@@ -257,7 +260,8 @@ async def diagnosis_steps(
         "deadline": executor.deadline, "stop_reason": "FINAL",
     }
     # 回放和本地诊断都不向外部追踪服务上传状态。
-    with tracing_context(enabled=False, parent=False):
+    async with trace.record(), AsyncExitStack() as stack:
+        stack.enter_context(tracing_context(enabled=False, parent=False))
         try:
             # 直接迭代同一次图执行。慢消费者在 yield 处自然形成背压。
             stream = _GRAPH.astream(initial, context=ctx, stream_mode="values",
@@ -265,7 +269,9 @@ async def diagnosis_steps(
             async with aclosing(stream):
                 async for state in stream:
                     if state.get("steps"):
+                        trace.step(state)
                         yield {**state, "elapsed_ms": round((perf_counter() - start) * 1000)}
+                        trace.last = trace.clock()
         except NodeCancelledError as exc:
             # LangGraph 将节点主动报告的断连包装为节点错误，调用方仍需收到取消。
             raise asyncio.CancelledError from exc

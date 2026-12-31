@@ -18,16 +18,18 @@ class Settings:
     chat_model: str = ""
     embed_model: str = ""
     dimension: int = 0
+    trace_enabled: bool = False
 
     @classmethod
     def from_env(cls):
         # 仅显式配置入口读取项目变量，不发现个人 SDK 配置或默认服务。
         db = os.getenv("OPSPILOT_DB_URL") or None
+        trace = os.getenv("OPSPILOT_TRACE_ENABLED","").lower()=="true"
         if os.getenv("OPSPILOT_EXTERNAL_AI_ENABLED", "").lower() != "true":
-            return cls(database=db)
+            return cls(database=db, trace_enabled=trace)
         return cls(db, True, os.getenv("OPSPILOT_API_BASE",""), os.getenv("OPSPILOT_API_KEY",""),
                    os.getenv("OPSPILOT_CHAT_MODEL",""), os.getenv("OPSPILOT_EMBED_MODEL",""),
-                   int(os.getenv("OPSPILOT_EMBED_DIM") or 0))
+                   int(os.getenv("OPSPILOT_EMBED_DIM") or 0), trace)
 
 
 def resources(config: Settings):
@@ -46,9 +48,11 @@ def resources(config: Settings):
                 engine = create_async_engine(config.database, hide_parameters=True)
                 stack.push_async_callback(engine.dispose)
                 app.state.knowledge = Knowledge(engine, embed)
+            app.state.trace_sessions = app.state.knowledge.sessions if config.database and config.trace_enabled else None
             try:
                 yield
             finally:
+                app.state.trace_sessions = None
                 app.state.chat = None
                 app.state.knowledge = None
     return lifespan

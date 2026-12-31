@@ -19,6 +19,8 @@ from app.diagnosis.workflow import (
 from app.tools.replay import ReplaySource
 from app.knowledge.api import router as knowledge_router
 from app.knowledge.store import Problem
+from sqlalchemy import text
+from app.diagnosis.trace import Trace
 from sqlalchemy.exc import SQLAlchemyError
 
 router = APIRouter()
@@ -84,9 +86,9 @@ def get_retriever(request: Request) -> Retriever | None:
     return search
 
 
-def _error(status_code: int, code: str, message: str) -> JSONResponse:
+def _error(status_code: int, code: str, message: str, request_id=None) -> JSONResponse:
     return JSONResponse(
-        {"code": code, "message": message, "requestId": str(uuid4()), "data": None},
+        {"code": code, "message": message, "requestId": str(request_id or uuid4()), "data": None},
         status_code=status_code,
         headers={"Cache-Control": "no-store"},
     )
@@ -114,18 +116,19 @@ async def diagnoses(
         return _error(404, "NOT_FOUND", "回放编号不存在")
     if model is None or search is None:
         return _error(503, "DEPENDENCY_UNAVAILABLE", "诊断模型或检索器未配置")
-    deps = dict(model=model, search=search, read=source.read, clock=source.clock,
+    trace = Trace(getattr(request.app.state,"trace_sessions",None))
+    deps = dict(trace=trace, model=model, search=search, read=source.read, clock=source.clock,
                 window_minutes=body.window_minutes)
     if request.url.path.endswith("/stream"):
-        return EventStream(events(body.case_id, diagnosis_steps(body.question, **deps)),
+        return EventStream(events(body.case_id, diagnosis_steps(body.question, **deps), trace.id),
                            media_type="text/event-stream",
                            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
     response.headers["Cache-Control"] = "no-store"
     try:
         state = await diagnose(body.question, **deps, disconnected=request.is_disconnected)
     except DependencyUnavailable:
-        return _error(503, "DEPENDENCY_UNAVAILABLE", "上游服务不可用")
-    return DiagnosisResponse(data=diagnosis_data(body.case_id, state))
+        return _error(503, "DEPENDENCY_UNAVAILABLE", "上游服务不可用", trace.id)
+    return DiagnosisResponse(request_id=trace.id, data=diagnosis_data(body.case_id, state))
 
 
 class EventStream(StreamingResponse):
@@ -148,8 +151,7 @@ class EventStream(StreamingResponse):
             await asyncio.gather(writer, listener, return_exceptions=True)
 
 
-async def events(case_id: str, steps):
-    request_id = uuid4()
+async def events(case_id: str, steps, request_id):
 
     def event(name: str, **fields) -> str:
         payload = json.dumps({"requestId": str(request_id), **fields}, ensure_ascii=False)
@@ -191,6 +193,20 @@ def create_app(config: Settings | None = None, *, demo: bool = False) -> FastAPI
     instance.include_router(router)
     if not demo:
         instance.include_router(knowledge_router)
+
+        @instance.get("/api/traces/{request_id}")
+        async def timeline(request_id: UUID):
+            sessions = getattr(instance.state, "trace_sessions", None)
+            if sessions:
+                async with sessions() as session:
+                    data = await session.scalar(text("""
+                        SELECT payload FROM diagnosis_trace
+                        WHERE request_id=:id AND created_at >= now()-interval '7 days'
+                    """), {"id":request_id})
+                if data:
+                    return JSONResponse({"requestId":str(request_id),"code":"OK","data":data},
+                                        headers={"Cache-Control":"no-store"})
+            return _error(404, "NOT_FOUND", "轨迹未启用或已过期")
 
         @instance.get("/api/capabilities")
         async def capabilities(response: Response):

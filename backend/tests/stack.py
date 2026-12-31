@@ -27,10 +27,10 @@ async def test_url(database):
 
 
 @asynccontextmanager
-async def stack(database):
+async def stack(database, *, trace=False):
     async with local_ai() as (ai, base):
         url = await test_url(database)
-        config = Settings(url, True, base, "dummy-test","test-chat","test-vector",3)
+        config = Settings(url, True, base, "dummy-test","test-chat","test-vector",3,trace_enabled=trace)
         app = create_app(config)
         async with app.router.lifespan_context(app):
             store = app.state.knowledge

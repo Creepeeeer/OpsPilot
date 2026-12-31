@@ -25,3 +25,8 @@ CREATE TABLE IF NOT EXISTS knowledge_generation (
     version bigint NOT NULL
 );
 INSERT INTO knowledge_generation VALUES (true, 0) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS diagnosis_trace (
+    request_id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    payload jsonb NOT NULL
+);

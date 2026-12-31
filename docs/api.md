@@ -164,3 +164,7 @@ data: {"requestId":"req-008","id":"T1","tool":"getQueueStatus","status":"OK","su
 | 413 / 415 | FILE_TOO_LARGE / UNSUPPORTED_TYPE | 超限或格式不支持 |
 | 503 | DEPENDENCY_UNAVAILABLE | 所需能力未配置、被关闭或服务不可用 |
 | 504 | UPSTREAM_TIMEOUT | 上游超时且无法形成有效报告 |
+
+## 本机诊断轨迹
+
+仅普通入口配置专属库、重跑 --init 并显式设置 OPSPILOT_TRACE_ENABLED=true 后启用。按响应 requestId 调用 GET /api/traces/{requestId} 只读查询，不重新执行。未启用、未找到及过期返回 404。data 含 status（COMPLETE、TIMEOUT、CANCELLED、ERROR、INCOMPLETE）、stopReason 和 steps。每步记录 seq、stage、elapsedMs、累计 modelCalls 和 toolAttempts，按需包含白名单工具名、工具状态及修订号。断连清理限 750 ms，写失败仅记 TRACE_WRITE_FAILED 和随机请求 ID。只在结束时一次落库，进程崩溃可能缺整条记录。仅显示七天内数据，新写入时清理过期记录并最多保留 200 条。
