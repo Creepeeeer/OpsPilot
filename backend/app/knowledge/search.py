@@ -3,9 +3,10 @@ import json
 from time import perf_counter
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy import text
 
+from app.diagnosis.chat import DependencyUnavailable, ProtocolError
 from app.knowledge.store import Knowledge, Problem, vectors
 from app.retrieval.ranking import bm25, build_bm25, rrf
 
@@ -74,7 +75,7 @@ def combine(query: Search, nearby, snapshot) -> list[dict]:
     scores = dict(rrf(vrank, krank)) if query.strategy == "HYBRID" else {}
     order = scores if query.strategy == "HYBRID" else vrank if query.strategy == "VECTOR" else krank
     hits = []
-    for n, i in enumerate(list(order)[:query.top_k], 1):
+    for n, i in enumerate(list(order)[:20 if query.rerank else query.top_k], 1):
         r = rows[i]
         hits.append(dict(id=f"D{n}", documentId=str(r.document_id), revision=r.revision, title=r.title,
                          chunkId=str(i), sourceKey=r.source_key, sectionPath=r.section_path, excerpt=r.body,
@@ -83,9 +84,30 @@ def combine(query: Search, nearby, snapshot) -> list[dict]:
     return hits
 
 
+class Score(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    index: int
+    score: float
+
+
+async def rescore(reranker, query: str, documents: list[str], timeout=2.0):
+    if not documents:
+        return []
+    try:
+        async with asyncio.timeout(timeout):
+            raw = await reranker(query=query, documents=[s[:600] for s in documents[:20]])
+        scores = TypeAdapter(list[Score]).validate_python(raw, strict=True)
+        if sorted(s.index for s in scores) != list(range(min(len(documents), 20))):
+            return None
+        # 先恢复原始名次，再稳定降序，避免服务端乱序改变平分项。
+        return sorted(sorted(scores, key=lambda s:s.index), key=lambda s:-s.score)
+    except (ValueError, OSError, DependencyUnavailable, ProtocolError):
+        return None
+
+
 async def search(store: Knowledge, query: Search) -> dict:
     start = perf_counter()
-    if query.rerank:
+    if query.rerank and store.reranker is None:
         raise Problem(400, "INVALID_REQUEST", "尚未启用精排，请关闭 rerank")
     vector = None
     if query.strategy != "BM25":
@@ -102,5 +124,13 @@ async def search(store: Knowledge, query: Search) -> dict:
     # 单个等待者取消不影响共享构建；等待前已释放数据库连接。
     snapshot = await asyncio.shield(task) if task else None
     hits = await asyncio.to_thread(combine, query, nearby, snapshot)
-    return dict(strategy=query.strategy, rerankApplied=False, warnings=[], hits=hits,
+    warnings, applied = [], False
+    if query.rerank and hits:
+        scores = await rescore(store.reranker, query.query, [h["excerpt"] for h in hits])
+        if scores is None:
+            warnings.append("RERANK_UNAVAILABLE")
+        else:
+            applied = True
+            hits = [dict(hits[s.index], id=f"D{n}", rerankScore=s.score) for n,s in enumerate(scores,1)]
+    return dict(strategy=query.strategy, rerankApplied=applied, warnings=warnings, hits=hits[:query.top_k],
                 elapsedMs=round((perf_counter()-start)*1000))

@@ -81,10 +81,11 @@ def prepare(raw: bytes, title: str, markdown: bool):
 
 
 class Knowledge:
-    def __init__(self, engine: AsyncEngine, embed: Embedder | None = None):
+    def __init__(self, engine: AsyncEngine, embed: Embedder | None = None, *, reranker=None):
         self.engine = engine
         self.sessions = async_sessionmaker(engine)
         self.embed = embed
+        self.reranker = reranker
         self.cache_limit = 2_000_000  # 只保留一个版本，限制可缓存的索引输入字符数。
         self.index_lock = asyncio.Lock()
         self.index_tasks: dict[tuple, asyncio.Task] = {}

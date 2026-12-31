@@ -36,3 +36,36 @@ async def test_search(engine):
         store.embed = None
         assert (await post("HYBRID")).status_code == 503
         assert (await post("BM25")).json()["data"]["hits"][0]["excerpt"] == "queue new"
+
+
+@pytest.mark.anyio
+async def test_rerank(engine):
+    from fastapi import FastAPI
+    from functools import partial
+    from app.compatible import client, post
+    from app.knowledge.search import Search, search
+    from tests.server import serve
+
+    app, calls = FastAPI(), []
+
+    @app.post("/rerank")
+    async def rank(body: dict):
+        calls.append(body)
+        return [dict(index=i, score=float(i==5)) for i in range(6)] if len(calls)==1 else []
+
+    await initialize(engine, Vectors())
+    async with serve(app) as base, client(base, "") as http:
+        store = Knowledge(engine, Vectors(), reranker=partial(post,http,"rerank"))
+        await store.put("guide","test","".join(f"# H{i}\nqueue {i}\n" for i in range(6)).encode(), True)
+        q = Search(query="queue",strategy="BM25")
+        first = await search(store,q)
+        assert not calls and len(first["hits"]) == 5
+        q.rerank = True
+        result = await search(store,q)
+        hit = result["hits"][0]
+        assert result["rerankApplied"] and hit["id"]=="D1" and hit["keywordRank"]==6
+        assert hit["revision"]==1 and hit["rerankScore"]==1 and len(result["hits"])==5
+        assert calls == [dict(query="queue",documents=[f"queue {i}" for i in range(6)])]
+        fallback = await search(store,q)
+        assert not fallback["rerankApplied"] and fallback["warnings"]==["RERANK_UNAVAILABLE"]
+        assert first["hits"] == fallback["hits"]

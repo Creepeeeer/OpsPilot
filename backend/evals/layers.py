@@ -3,6 +3,7 @@ import math
 from dataclasses import dataclass
 from statistics import mean
 
+from app.knowledge.search import rescore
 from app.knowledge.store import Embedder, vectors
 from app.retrieval.ranking import build_bm25, rrf
 from evals.retrieval import QUESTIONS, corpus, metrics, rank, resolve, search
@@ -106,7 +107,7 @@ def report(chunks, split, strategy, orders):
               "无答案非空", sum(bool(v.selected) for v in negatives), "/", len(negatives))
 
 
-async def compare(splits, limit: int, strategy="all", embed: Embedder | None = None):
+async def compare(splits, limit: int, strategy="all", embed: Embedder | None = None, reranker=None):
     chunks = corpus(limit)
     texts = [f"{section} {body}" for _, section, body in chunks]
     index = build_bm25(dict(enumerate(texts)))
@@ -132,3 +133,11 @@ async def compare(splits, limit: int, strategy="all", embed: Embedder | None = N
                     ids = vector_order(rows, query, ids)
                 orders.append(ids)
             report(chunks, split, name, orders)
+            if reranker is not None:
+                ranked = []
+                for question, ids in zip(QUESTIONS[split], orders, strict=True):
+                    scores = await rescore(reranker, question.text, [chunks[i][2] for i in ids[:20]])
+                    if scores is None:
+                        raise ValueError("精排对照不可用")
+                    ranked.append([ids[s.index] for s in scores])
+                report(chunks, split, name + "-模拟精排", ranked)
