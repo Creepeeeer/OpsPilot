@@ -118,3 +118,20 @@ async def test_other_evidence(other,ok):
     chat = chat_stub(return_value=AIMessage(content=json.dumps({"answer":doc.excerpt,"citations":["D1"]})))
     for docs in ([doc,another],[another,doc]):
         assert (await answer("Worker 的周期是多少",docs,chat))["status"] == ("SUPPORTED" if ok else "INSUFFICIENT")
+
+
+@pytest.mark.parametrize("join", ["，","；","但是","而"])
+@pytest.mark.parametrize("name", ["ApiNode", "推送器"])
+async def test_binding(join,name):
+    from app.knowledge.answers import Draft, Question, check_claims
+    doc = (await search_runbook("PENDING"))[0]
+    question = Question(question=f"{name} 的周期是多少")
+    def check(line):
+        evidence = doc.model_copy(update={"excerpt":line})
+        return check_claims(question.question,Draft(answer=line,citations=["D1"]),{"D1":evidence},question.subject)
+    for a,b in [(3,7),(7,3),(3,3)]:
+        other = f"Proxy 的周期为 {b} 秒。"
+        assert check(f"{name} 的周期是 {a} 秒"+join+other) is None
+        assert check(f"{name} 的周期未知"+join+other)=="UNBOUND_VALUE"
+        assert check(f"{name} 的周期不是 {a} 秒"+join+other)=="UNBOUND_VALUE"
+    assert check(f"{name} 的周期是 3 秒"+join+f"{name} 的周期为 3 分钟。")=="CONFLICT"

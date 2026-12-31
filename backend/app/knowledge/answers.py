@@ -29,7 +29,7 @@ class Question(BaseModel):
     def subject(self):
         # 仅在省略主语时继承最近的明确对象。历史问题不参与摘录核验。
         for question in [self.question, *reversed(self.history)]:
-            match = re.match(r"(?:那|那么)?([A-Za-z][\w.-]*?(?=\s|的|超时)|[\u4e00-\u9fff]{2,12}(?=的))", question, re.ASCII)
+            match = re.match(r"(?:那|那么)?([A-Za-z][\w.-]*?(?=\s|的|超时)|[\u4e00-\u9fff]{2,12}(?=\s*的))", question, re.ASCII)
             if match:
                 return match[1]
             if not question.startswith(("那","它","该","如果")):
@@ -54,46 +54,89 @@ async def retrieve(store: Knowledge, question: str) -> list[Citation]:
     return [Citation.model_validate({k:v for k,v in hit.items() if k in fields}) for hit in result["hits"]]
 
 
-def supported(question: str, quote: str, doc: Citation, visible: list[Citation], subject="") -> bool:
-    # 按完整句界核对原文，不能从“不是 37 秒”里单独截取“是 37 秒”。
-    def sentences(text):
-        return [s.strip() for s in re.split(r"(?<=[。！？!?])|\n", text) if s.strip()]
+RULE_VERSION = "extract-2"
+NUMBER = re.compile(r"\d+(?:\.\d+)?(?:毫秒|分钟|小时|秒|天|ms|s)?")
+DEFINITION = re.compile(r"([a-zA-Z][\w-]*)\s*(?:表示|是|代表|意味着|指)(?:的)?(?:什么|啥)(?:意思|含义)?[？?。]?", re.ASCII)
 
-    if quote not in sentences(doc.excerpt) or len(quote) > 300:
-        return False
-    terms = {t for t in tokenize(question) if len(t) > 1 and not t.isdigit()}
+
+def sentences(text: str) -> list[str]:
+    return [s.strip() for s in re.split(r"(?<=[。！？!?])|\n", text) if s.strip()]
+
+
+def clauses(sentence: str) -> list[str]:
+    return [s.strip() for s in re.split(r"[，,；;]|但(?:是)?|而(?:且)?|同时", sentence) if s.strip()]
+
+
+def mentions(subject: str, text: str) -> bool:
+    return not subject or bool(re.search(r"(?<![a-zA-Z0-9_])"+re.escape(subject)+r"(?![a-zA-Z0-9_])", text, re.I))
+
+
+def matches_topic(question: str, quote: str, subject: str) -> bool:
     words = set(tokenize(quote))
-    if not terms.intersection(words):
+    terms = {t for t in tokenize(question) if len(t)>1 and not t.isdigit()}
+    if not terms.intersection(words) or not mentions(subject, quote):
         return False
-    # 共享主题不等于回答了指定属性。要求明确的缩写、归属及数值问句中的属性有原文依据。
     if any(code.lower() not in words for code in re.findall(r"\b[A-Z][A-Z_0-9]+\b", question)):
         return False
     if re.search(r"谁|哪位", question) and not re.search(r"由\S+|负责人|责任人|负责处理", quote):
         return False
-    definition = re.fullmatch(r"\s*([a-zA-Z][a-zA-Z0-9_-]*)\s*(?:表示|是|代表|意味着|指)(?:的)?(?:什么|啥)(?:意思|含义)?[？?。]?", question)
-    if definition:
-        if not re.search(r"(?<![a-zA-Z0-9_])"+re.escape(definition[1])+r"\s*(?:只|仅)?(?:说明|表示|是|代表|意味着|指|：|:).+", quote, re.I):
-            return False
-    elif subject and not re.search(r"(?<![a-zA-Z0-9_])"+re.escape(subject)+r"(?![a-zA-Z0-9_])",quote,re.I):
-        return False
+    if match := DEFINITION.fullmatch(question):
+        pattern = r"(?<![a-zA-Z0-9_])"+re.escape(match[1])+r"\s*(?:只|仅)?(?:说明|表示|是|代表|意味着|指|：|:).+"
+        return bool(re.search(pattern,quote,re.I))
+    return True
+
+
+def matches_attribute(question: str, quote: str, subject: str) -> bool:
+    if DEFINITION.fullmatch(question):
+        return True
     focus = question.rsplit("的", 1)[-1].strip(" ？?")
     attr = re.sub(r"(?:是|为)?(?:多少|什么|几秒|多久)$", "", focus)
-    if not definition and (focus != attr or "的" in question) and len(attr) >= 2:
-        clauses = re.split(r"[,，;；]",quote)
-        if not any(attr.casefold() in c.casefold() and subject.casefold() in c.casefold()
-                   and (focus == attr or re.search(r"\d",c)) for c in clauses):
-            return False
+    if focus == attr and "的" not in question:
+        return True
+    # 只在同一分句内从属性向后找值。另一对象的数值不能借给当前属性。
+    if not attr:
+        return False
+    for clause in clauses(quote):
+        prefix, found, tail = clause.casefold().partition(attr.casefold())
+        if not found or not mentions(subject, prefix):
+            continue
+        if focus == attr:
+            return True
+        if re.match(r"\s*(?:约|为|是|等于|:|：|=)*\s*\d",tail) and len(NUMBER.findall(tail))==1:
+            return True
+    return False
 
-    # 对可见文本中同一表述的数值、单位及极性冲突保守拒答，不作通用语义推断。
-    def signature(sentence):
-        text = re.sub(r"\s+|[。！？!?]|并非|不|未|没|禁止", "", sentence)
-        text = re.sub(r"[为是](?=\d)", "=", text.casefold())
-        return re.sub(r"\d+(?:\.\d+)?(?:毫秒|分钟|小时|秒|天|ms|s)?", "#", text)
 
-    key = signature(quote)
-    return all(signature(s) != key or re.sub(r"\s+|[。！？!?]", "", s) ==
-               re.sub(r"\s+|[。！？!?]", "", quote)
-               for item in visible for s in sentences(item.excerpt))
+def fact(clause: str) -> tuple[str, tuple[str,...], bool]:
+    # 保留对象和条件，只对比较键归一化。原文仍按证据快照展示。
+    text = re.sub(r"\s+|[。！？!?]", "", clause.casefold())
+    polarity = re.compile(r"并非|不|未|没|禁止")
+    positive = re.sub(r"[为是:=：](?=\d)", "", polarity.sub("",text))
+    return NUMBER.sub("#",positive), tuple(NUMBER.findall(positive)), bool(polarity.search(text))
+
+
+def check_claims(question: str, draft: Draft, visible: dict[str,Citation], subject: str) -> str | None:
+    if not set(draft.citations) <= visible.keys():
+        raise Problem(502, "INVALID_EVIDENCE", "回答引用了本次检索之外的证据")
+    quotes = draft.answer.splitlines()
+    if len(quotes) != len(draft.citations):
+        return "MISSING_QUOTE"
+    facts = {}
+    for doc in visible.values():
+        for sentence in sentences(doc.excerpt):
+            for clause in clauses(sentence):
+                key, values, negative = fact(clause)
+                facts.setdefault(key,set()).add((values,negative))
+    for quote, key in zip(quotes, draft.citations, strict=True):
+        if len(quote)>300 or quote not in sentences(visible[key].excerpt):
+            return "NOT_VERBATIM"
+        if not matches_topic(question,quote,subject):
+            return "OTHER_TOPIC"
+        if not matches_attribute(question,quote,subject):
+            return "UNBOUND_VALUE"
+        if any(len(facts[fact(c)[0]])>1 for c in clauses(quote)):
+            return "CONFLICT"
+    return None
 
 
 async def answer(question: str, docs: list[Citation], chat: ChatClient | None, *, subject=""):
@@ -129,15 +172,7 @@ async def answer(question: str, docs: list[Citation], chat: ChatClient | None, *
         raise ProtocolError from None
     except OSError:
         raise DependencyUnavailable from None
-    if not draft.citations:
+    if check_claims(question, draft, visible, subject):
         return insufficient
-    if not set(draft.citations) <= visible.keys():
-        raise Problem(502, "INVALID_EVIDENCE", "回答引用了本次检索之外的证据")
-    quotes = draft.answer.splitlines()
-    if len(quotes) != len(draft.citations) or not all(
-        supported(question, quote, visible[key], list(visible.values()), subject)
-        for quote, key in zip(quotes, draft.citations, strict=True)
-    ):
-        return insufficient
-    return dict(status="SUPPORTED", answer="\n".join(quotes),
+    return dict(status="SUPPORTED", answer=draft.answer,
                 citations=[visible[k] for k in dict.fromkeys(draft.citations)])
