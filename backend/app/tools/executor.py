@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import ValidationError
 
-from app.meter import measure, cache_hit, current
+from app.meter import cache_hit, measure
 from app.tools.observations import (
     LogData, LogQuery, Observation, Query, QueueData, QueueQuery, ServiceData, ServiceQuery, Status,
 )
@@ -107,14 +107,13 @@ class ToolExecutor:
             else:
                 # 批量、非法和重复请求同样计次，每个调用 ID 都有对应回执。
                 self.tool_attempts += 1
-                with measure("tool"):
+                with measure("tool") as outcome:
                     if len(calls) != 1 or self._busy:
                         replies.append(ToolReply(call.call_id, "DENIED", "每轮只允许一次查询"))
                     else:
                         replies.append(await self._execute_one(call))
-                if replies[-1].status != "OK" and (meter := current.get()):
-                    meter.calls["tool"]["success"] -= 1
-                    meter.calls["tool"]["failed"] += 1
+                    if outcome is not None:
+                        outcome["ok"] = replies[-1].status == "OK"
         return replies
 
     async def _execute_one(self, call: ToolCall) -> ToolReply:

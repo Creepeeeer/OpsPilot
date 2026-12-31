@@ -72,6 +72,7 @@ async def test_explicit_fallback(database):
                     assert r.json()["metrics"]["calls"]["embedding"]["failed"]==2
                 else:
                     assert r.status_code==503
+                    assert r.json()["metrics"]["calls"]["embedding"]["failed"]==2
         ai.embedding_status=[503,503]
         events = parse(await c.post(URL+"/stream",json=BODY))
         assert [e for e,_ in events]==["error"] and not ai.chats

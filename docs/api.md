@@ -75,7 +75,7 @@ query 去空白后 1～1000 字符。strategy 支持 VECTOR、BM25、HYBRID，�
 {"status":"SUPPORTED","answer":"PENDING 只说明任务没有被成功领取。","citations":[{"id":"D1","documentId":"12","revision":1,"chunkId":"43","sourceKey":"creepoj-queue","sectionPath":"排队排障 / 投递环节","excerpt":"PENDING 只说明任务没有被成功领取。"}]}
 ```
 
-模型 answer 每行必须是本轮可见的完整原句，按行对应 citations 中的一个编号，服务端逐句核验后才返回摘录，引用按首次出现去重。缺少词项关联、检测到同句数值或否定冲突时保守拒答。词项重合不能证明语义相关，复杂冲突仍需人工复核。
+模型 answer 每行必须是本轮可见的完整原句，按行对应 citations 中的一个编号，服务端逐句核验后才返回摘录，引用按首次出现去重。缺少词项关联、明确属性或缩写不符、检测到同句数值或否定冲突时保守拒答。当前规则可能误拒同义表达。词项重合不能证明语义相关，复杂冲突仍需人工复核。
 
 可选 history 为最多两条非空用户问题，和当前问题用空格相连合计最多 1000 字符。只用于本轮检索，不重发旧答案、工具或引用。聊天只看到当前问题与新快照。工作台「追问」显式携带历史，「提问」开始新话题，切换页面或清空后丢弃内存上下文。对象不明确时请在当前问题补充条件。
 
@@ -171,7 +171,7 @@ data: {"requestId":"req-008","id":"T1","tool":"getQueueStatus","status":"OK","su
 
 ## 请求计量
 
-诊断成功响应和 SSE 终态在 data 同级增加 metrics。知识库成功响应也带当前请求的 metrics。保留原 usage 口径。calls 分 chat、embedding（批）、rerank、tool，分别含 attempts、success、failed、cancelled、elapsedMs。cacheHits 区分 bm25 与 tool。elapsedMs 是从开始到响应组装的单调时钟差，不含网络传输，不累加重叠操作。firstEventMs 为首事件组装时间，同步诊断取最终响应时间。轨迹在落库前采样，未发事件时为 null。slowest 为耗时最长的已完成图阶段。
+诊断成功响应和 SSE 终态在 data 同级增加 metrics。知识库成功响应及已进入计量流程的依赖不可用响应也带当前请求的 metrics。保留原 usage 口径。calls 分 chat、embedding（批）、rerank、tool，分别含 attempts、success、failed、cancelled、elapsedMs。cacheHits 区分 bm25 与 tool。elapsedMs 是从开始到响应组装的单调时钟差，不含网络传输，不累加重叠操作。firstEventMs 为首事件组装时间，同步诊断取最终响应时间。轨迹在落库前采样，未发事件时为 null。slowest 为耗时最长的已完成图阶段。
 
 tokens 按 input、output、embedding 分列已知和 known、已报告次数 reported、预期次数 expected。未报告为 null，零按零计。gaps 列缺失项。仅允许服务端显式注入 Settings.prices（Prices 的 currency、tokens_per_unit、input、output、embedding、rerank_per_call）。本地工具不计费。按十进制计算，缺用量或价格则 amount 为 null。前端可在诊断结果展开查看。
 

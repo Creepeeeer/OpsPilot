@@ -31,6 +31,12 @@ test('真实回放 · 请求隔离、固定、手册与三例对比', async ({ p
     await expect(block.getByText(value, {exact:false})).toBeVisible()
     await expect(block.getByText(/来源采样/)).toBeVisible()
   }
+  const meter=page.locator('details.meter')
+  await meter.locator('summary').click()
+  await expect(meter).toContainText('chat · 3 次')
+  await expect(meter).toContainText('tool · 2 次')
+  await expect(meter).toContainText('费用 未知')
+  await meter.locator('summary').click()
   await button(page,'固定本次结果').click()
   await button(page,'手册检索').click()
   const search = page.getByLabel('查询手册')

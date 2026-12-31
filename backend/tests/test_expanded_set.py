@@ -37,5 +37,5 @@ async def test_refusal_probe():
         model = chat_stub(return_value=AIMessage(content=json.dumps(reply)))
         data = await answer(q.text,[doc],model)
         print(q.text, data["status"])
-        assert data["status"] in ("SUPPORTED","INSUFFICIENT")
+        assert data["status"]=="INSUFFICIENT" and data["citations"]==[]
         model.ainvoke.assert_awaited_once()

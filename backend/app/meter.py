@@ -67,13 +67,14 @@ class Meter:
 def measure(kind):
     meter = current.get()
     if meter is None:
-        yield
+        yield None
         return
     row = meter.calls[kind]
     row["attempts"] += 1
     start = meter.clock()
+    outcome = {"ok": True}
     try:
-        yield
+        yield outcome
     except asyncio.CancelledError:
         row["cancelled"] += 1
         raise
@@ -81,7 +82,7 @@ def measure(kind):
         row["failed"] += 1
         raise
     else:
-        row["success"] += 1
+        row["success" if outcome["ok"] else "failed"] += 1
     finally:
         row["elapsedMs"] += round((meter.clock()-start)*1000)
 

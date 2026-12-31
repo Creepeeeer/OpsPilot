@@ -87,9 +87,10 @@ def get_retriever(request: Request) -> Retriever | None:
     return search
 
 
-def _error(status_code: int, code: str, message: str, request_id=None) -> JSONResponse:
+def _error(status_code: int, code: str, message: str, request_id=None, metrics=None) -> JSONResponse:
+    extra = {"metrics":metrics} if metrics else {}
     return JSONResponse(
-        {"code": code, "message": message, "requestId": str(request_id or uuid4()), "data": None},
+        {**extra, "code": code, "message": message, "requestId": str(request_id or uuid4()), "data": None},
         status_code=status_code,
         headers={"Cache-Control": "no-store"},
     )
@@ -128,7 +129,7 @@ async def diagnoses(
     try:
         state = await diagnose(body.question, **deps, disconnected=request.is_disconnected)
     except DependencyUnavailable:
-        return _error(503, "DEPENDENCY_UNAVAILABLE", "上游服务不可用", trace.id)
+        return _error(503, "DEPENDENCY_UNAVAILABLE", "上游服务不可用", trace.id, trace.meter.summary(trace.steps))
     trace.meter.event()
     return DiagnosisResponse(request_id=trace.id, metrics=trace.meter.summary(trace.steps), data=diagnosis_data(body.case_id, state))
 
@@ -189,7 +190,9 @@ async def events(case_id: str, steps, trace):
 
 
 async def unavailable(request, exc):
-    return _error(503, "DEPENDENCY_UNAVAILABLE", "知识库或模型服务不可用")
+    meter = getattr(request.state, "meter", None)
+    return _error(503, "DEPENDENCY_UNAVAILABLE", "知识库或模型服务不可用",
+                  metrics=meter.summary() if meter else None)
 
 
 def create_app(config: Settings | None = None, *, demo: bool = False) -> FastAPI:

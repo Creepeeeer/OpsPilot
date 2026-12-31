@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage
 from app.diagnosis.chat import DependencyUnavailable, ProtocolError
 from app.knowledge.answers import answer
 from app.knowledge.store import Problem
+from app.retrieval.ranking import tokenize
 from evals.offline import search_runbook
 from tests.test_chat import chat_stub
 
@@ -24,7 +25,6 @@ async def test_manual_only(question,anchor):
     async def choose(messages):
         visible = json.loads(messages[1].content)["documents"]
         selected = [d for d in visible if anchor and anchor in d["excerpt"]]
-        from app.retrieval.ranking import tokenize
         quote = max((s.strip()+"。" for d in selected for s in d["excerpt"].split("。") if s.strip()),
                     key=lambda s: len(set(tokenize(s)) & set(tokenize(question))), default="无依据")
         return AIMessage(content=json.dumps({"answer":quote,"citations":[d["id"] for d in selected]}))
@@ -68,6 +68,8 @@ async def test_contradiction():
 
 @pytest.mark.parametrize("body,quote,ok", [
     ("校准周期为 37 秒", "校准周期为 37 秒", True),
+    ("清理周期为 37 秒。", "清理周期为 37 秒。", False),
+    ("校准周期是 37 秒。校准周期不是 37 秒。", "校准周期是 37 秒。", False),
     ("校准周期为 37 秒", "校准周期为 37 分钟", False),
     ("校准周期不为 37 秒", "校准周期为 37 秒", False),
     ("校准周期为 53 秒。超时为 37 秒。", "超时为 37 秒。", False),

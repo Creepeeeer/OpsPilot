@@ -1,3 +1,4 @@
+import re
 from typing import Annotated
 from uuid import uuid4
 
@@ -18,7 +19,9 @@ async def knowledge(request: Request, response: Response):
     store = getattr(request.app.state, "knowledge", None)
     if store is None:
         raise DependencyUnavailable
-    token = current.set(Meter(getattr(request.app.state,"prices",None)))
+    # FastAPI 先退出依赖再映射异常，错误响应仍需展示本次请求的尝试次数。
+    request.state.meter = Meter(getattr(request.app.state, "prices", None))
+    token = current.set(request.state.meter)
     try:
         yield store
     finally:
@@ -37,7 +40,7 @@ def ok(data):
 @router.post("/api/answers")
 async def ask(store: Store, body: Question, request: Request):
     # 历史仅参与本轮召回，不拼进模型指令、回答或证据。
-    if body.question.strip(" ？！?。") in {"那呢","然后呢","它呢","那怎么办","为什么","那这个呢"}:
+    if re.fullmatch(r"(?:那|这|它|然后|为什么|个|怎么办|呢|吗|[ ？！?。])+", body.question):
         return ok({"status":"INSUFFICIENT","answer":"请补充具体对象和故障条件。","citations":[]})
     docs = await citations(store, body.query)
     return ok(await answer(body.question, docs, getattr(request.app.state, "chat", None)))

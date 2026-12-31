@@ -1,6 +1,6 @@
 # OpsPilot · 智能运维故障诊断助手（Python）
 
-> **当前进度**　Vue 3 工作台支持 SSE 诊断、停止、两次回放对比和 BM25 手册检索明细。LangGraph 使用只读回放，LangChain 消息与用量协议已离线验证。普通启动不注入模型替身，缺少模型或检索器时诊断返回 503，状态接口仍然可用。LIVE 未开放。
+> **当前进度**　Vue 3 工作台支持 SSE 诊断、调用计量、回放对比和 BM25 手册检索。普通入口支持版本化知识库、三路检索、原文摘录问答和有限追问。LangGraph 使用只读回放，LangChain 消息与用量协议已离线验证。普通启动不注入模型替身，缺少模型或检索器时诊断返回 503，状态接口仍然可用。LIVE 未开放。
 
 ## 一条命令启动演示
 
@@ -99,7 +99,7 @@ Windows 上在仓库根打开两个 PowerShell 终端。需要 uv、Python 3.12 
 
 ## 隔离数据库测试
 
-普通服务可在 backend 使用 `uv run python -m app.main --ui` 同源打开知识库。只读能力接口不公开内部配置。页面按逻辑名覆盖，确认删除时携带当前修订，冲突时需重新确认。固定手册演示不提供写入功能。
+普通服务可在 backend 使用 `uv run python -m app.main --ui` 同源打开知识库。只读能力接口不公开内部配置。覆盖时请先翻到对应文档所在页，确认所见 ID 和修订。删除与覆盖遇到冲突都需要重新确认。固定手册演示不提供写入功能。
 
 先在 frontend 运行 `npm.cmd ci` 和 `npm.cmd run build`。按下文设置 Docker 后，在 backend 执行 `uv run python -m tests.browser` 会在临时隔离库启动普通应用、回环协议替身和 Edge 测试。测试要求专属实例标识，不在日常运行的服务上验收删除。
 
@@ -115,6 +115,13 @@ Windows 上在仓库根打开两个 PowerShell 终端。需要 uv、Python 3.12 
 以下测试由程序创建临时配置，使用本地 HTTP 替身，无需个人密钥。
 
 进入 backend 后执行 `uv run pytest -q` 只跑离线测试。显式数据库验收需要本机 Docker 和镜像 `pgvector/pgvector:0.8.1-pg17`。Windows 使用现有 WSL Docker 时先在 PowerShell 中执行 `$env:OPSPILOT_TEST_WSL='Ubuntu'`，本机原生 Docker 不设此变量。执行 `uv run python -m tests.database` 收集 tests/db_*.py。每次创建随机专属库、凭据和回环端口，探测引擎、扩展及余弦排序，结束自动停止并回收容器。异常退出仅对启动时打印的容器 ID 运行 docker stop，WSL 下加前缀 `wsl.exe -d Ubuntu --`。无法连库或未收集到测试时失败退出。
+
+### 检索与诊断复查
+
+- 普通服务在共享版本未变化时复用一个有界 BM25 索引。旧库先停旧进程并执行上方初始化，详见[数据库升级](docs/database-design.md)。精排、向量重试均为关闭的本机注入实验。查询改写和补相邻块只在评测中运行。
+- 普通问答只展示核验过的原文摘录。工作台追问仅带最近两条用户问题，重新检索。新提问、清空或离开页面后不再沿用旧问题。保守匹配可能拒绝同义表述，引用相关性仍需复查。
+- 诊断后展开「请求用量」查看首事件、最慢阶段、缓存、用量缺口和请求 ID。持久化默认关闭。仅对专属库设置 `OPSPILOT_TRACE_ENABLED=true`，重启后在本机打开 `http://127.0.0.1:8091/api/traces/{requestId}`，替换花括号和 ID。详见[字段和保留期](docs/api.md)。
+- 在 backend 运行 `uv run python -m evals.strategies` 与 `uv run python -m evals.expanded_set` 可复查[检索实验](docs/evaluation.md)。回放入口仍可在没有数据库或密钥时独立使用。
 
 ## 离线验证
 

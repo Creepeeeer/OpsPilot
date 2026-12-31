@@ -36,3 +36,22 @@ def test_cost_and_partial():
         assert m.summary()["calls"]["tool"]==dict(attempts=2,success=0,failed=1,cancelled=1,elapsedMs=0)
     finally:
         current.reset(token)
+
+
+@pytest.mark.anyio
+async def test_repeated_tool_measurement():
+    from app.diagnosis.trace import Trace
+    from app.diagnosis.workflow import diagnose
+    from app.tools.executor import ToolCall
+    from app.tools.replay import ReplaySource
+    from evals.offline import search_runbook
+
+    source, trace = ReplaySource("R01"), Trace()
+
+    async def repeat(inputs):
+        return ToolCall(str(len(inputs.messages)), "getQueueStatus", {})
+
+    result = await diagnose("排队",model=repeat,trace=trace,read=source.read,
+                            search=search_runbook,clock=source.clock)
+    assert result["tool_attempts"]==trace.meter.calls["tool"]["attempts"]==4
+    assert trace.meter.cache["tool"]==3

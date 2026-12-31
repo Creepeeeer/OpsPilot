@@ -2,9 +2,6 @@ import asyncio
 import json
 import re
 
-from app.meter import measure, chat_usage
-from app.retrieval.ranking import tokenize
-
 from langchain_core.messages import HumanMessage, SystemMessage
 from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -13,6 +10,8 @@ from app.diagnosis.chat import ChatClient, DependencyUnavailable, ProtocolError
 from app.diagnosis.report import Citation
 from app.knowledge.search import Search, search
 from app.knowledge.store import Knowledge, Problem
+from app.meter import measure, chat_usage
+from app.retrieval.ranking import tokenize
 
 
 class Question(BaseModel):
@@ -52,12 +51,22 @@ def supported(question: str, quote: str, doc: Citation, visible: list[Citation])
     if quote not in sentences(doc.excerpt) or len(quote) > 300:
         return False
     terms = {t for t in tokenize(question) if len(t) > 1 and not t.isdigit()}
-    if not terms.intersection(tokenize(quote)):
+    words = set(tokenize(quote))
+    if not terms.intersection(words):
+        return False
+    # 共享主题不等于回答了指定属性。要求明确的缩写、归属及数值问句中的属性有原文依据。
+    if any(code.lower() not in words for code in re.findall(r"\b[A-Z][A-Z_0-9]+\b", question)):
+        return False
+    if re.search(r"谁|哪位", question) and not re.search(r"由\S+|负责人|责任人|负责处理", quote):
+        return False
+    focus = question.rsplit("的", 1)[-1].strip(" ？?")
+    attr = re.sub(r"(?:是|为)?(?:多少|什么|几秒|多久)$", "", focus)
+    if (focus != attr or "的" in question) and len(attr) >= 2 and attr.casefold() not in quote.casefold():
         return False
 
     # 对可见文本中同一表述的数值、单位及极性冲突保守拒答，不作通用语义推断。
     def signature(sentence):
-        text = re.sub(r"\s+|[。！？!?]|不是|并非|不|未|没|禁止", "", sentence)
+        text = re.sub(r"\s+|[。！？!?]|并非|不|未|没|禁止", "", sentence)
         return re.sub(r"\d+(?:\.\d+)?(?:毫秒|分钟|小时|秒|天|ms|s)?", "#", text)
 
     key = signature(quote)
