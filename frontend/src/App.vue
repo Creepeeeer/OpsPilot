@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   Activity, AlertCircle, ArrowRight, Boxes, ChevronDown, CircleCheck, Clock3, FlaskConical,
   History, ListChecks, Play, RotateCcw, Settings2, SquareTerminal, Timer, Unplug,
@@ -50,6 +50,8 @@ async function connect() {
 }
 onMounted(connect)
 onUnmounted(() => active?.abort())
+// v-show 不卸载诊断页。离开时只终止在途请求，已完成的报告仍可用于对比。
+watch(manual, hidden => { if (hidden && busy.value) stop() }, {flush:'sync'})
 
 function clear() {
   active?.abort()

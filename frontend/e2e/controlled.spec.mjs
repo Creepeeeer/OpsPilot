@@ -78,3 +78,22 @@ for (const kind of ['EOF','error','disconnect']) {
     await expect(page.getByText('核验完成')).toHaveCount(0)
   })
 }
+
+test('离开未完成的诊断时终止请求并忽略晚到回复',async({page})=>{
+  await page.evaluate(()=>{
+    const send=window.fetch
+    window.fetch=(url,options)=>{
+      if(url!='/api/diagnoses/stream')return send(url,options)
+      window.getStopped=()=>options.signal.aborted
+      return new Promise(resolve=>{window.endOld=()=>resolve(new Response('event: error\ndata: {"requestId":"old","message":"旧错误"}\n\n',
+        {headers:{'Content-Type':'text/event-stream'}}))})
+    }
+  })
+  await page.getByRole('button',{name:'开始诊断'}).click()
+  await page.getByRole('button',{name:'手册检索'}).click()
+  expect(await page.evaluate(()=>window.getStopped())).toBe(true)
+  await page.evaluate(()=>window.endOld())
+  await page.getByRole('button',{name:'故障诊断'}).click()
+  await expect(page.getByRole('button',{name:'开始诊断'})).toBeEnabled()
+  await expect(page.getByText('旧错误')).toHaveCount(0)
+})
