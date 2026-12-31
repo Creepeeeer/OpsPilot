@@ -42,6 +42,8 @@ curl -F 'sourceKey=creepoj-queue' -F 'title=判题排队排障手册' \
 {"id":"12","sourceKey":"creepoj-queue","revision":1,"chunkCount":5,"action":"CREATED"}
 ```
 
+覆盖必须带用户确认的 documentId 与 expectedRevision。仅传其中一个返回 400，版本过期、同名重建或缺少覆盖前提返回 409 REVISION_CONFLICT。旧客户端仍能新增和完全相同的重传。冲突后保留文件并重新确认版本，不自动重试。
+
 action 可为 CREATED、REPLACED、UNCHANGED。分页从 1 起，默认每页 20，最多 100。按 updatedAt、id 降序。每行有 id、sourceKey、title、revision、chunkCount、updatedAt。删除按 ID 和 revision 条件匹配，成功返回 `{"deleted":true,"id":"12"}`。未知 ID 为 404，过期修订号为 409。
 
 ### 检索与回答

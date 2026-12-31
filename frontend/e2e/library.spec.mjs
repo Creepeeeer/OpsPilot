@@ -2,7 +2,8 @@ import { test, expect } from '@playwright/test'
 
 const title = '合成校准规则'
 const sourceKey = 'synthetic-cycle'
-export const upload = (request, text, key=sourceKey) => request.post('/api/documents',{multipart:{
+export const upload = (request, text, key=sourceKey, previous) => request.post('/api/documents',{multipart:{
+  ...(previous && {documentId:previous.id,expectedRevision:String(previous.revision)}),
   title,sourceKey:key,file:{name:'test.md',mimeType:'text/markdown',buffer:Buffer.from(text)}
 }})
 
@@ -23,12 +24,17 @@ test('真实隔离库 · 重复导入、冲突确认和末页删除',async ({pag
   await page.getByLabel(/选择文件/).setInputFiles({name:'test.md',mimeType:'text/plain',buffer:Buffer.from('校准周期 37 秒')})
   const submit=page.getByRole('button',{name:'导入文档'})
   for(const label of ['已新增','未变化']){
+    if(label==='未变化') {
+      await expect(page.locator('.docrow')).toContainText('v1')
+      page.once('dialog', d=>d.accept())
+    }
     await submit.click()
     await expect(page.getByText(new RegExp(label+' · v1'))).toBeVisible()
   }
   await page.getByRole('button',{name:'删除 '+title}).click()
   await expect(page.getByRole('dialog')).toContainText('v1')
-  expect((await upload(request,'校准周期 53 秒')).ok()).toBeTruthy()
+  const [seen]=(await (await request.get('/api/documents')).json()).data.records
+  expect((await upload(request,'校准周期 53 秒',sourceKey,seen)).ok()).toBeTruthy()
   await page.getByRole('button',{name:'确认删除'}).click()
   await expect(page.getByRole('alert')).toContainText('版本已变化')
   await expect(page.locator('.docrow')).toContainText('v2')
@@ -75,7 +81,7 @@ test('真实知识库 · 三路对比和跨修订回答', async ({page,request})
   expect(answers).toBe(0)
   await click('提问')
   await expect(page.locator('.answer')).toContainText('37 秒')
-  const replaced = (await (await upload(request,'合成手册 · 校准周期 53 秒')).json()).data
+  const replaced = (await (await upload(request,'合成手册 · 校准周期 53 秒',sourceKey,result)).json()).data
   expect(replaced.id).toBe(result.id)
   await page.locator('aside summary').click()
   await expect(page.locator('aside .detail')).toContainText('37 秒')
@@ -108,4 +114,30 @@ test('受控单路不可用与版本不一致',async ({page})=>{
   await expect(page.getByText(/不能直接比较/)).toBeVisible()
   await expect(page.getByText(/服务暂不可用/)).toBeVisible()
   await expect(page.locator('.hit')).toHaveCount(2)
+})
+
+test('两个页面确认的版本各自独立', async ({page,context,request})=>{
+  const doc = (await (await upload(request,'校准周期 37 秒')).json()).data
+  const b=await context.newPage()
+  for(const [tab,value] of [[page,37],[b,53]]) {
+    await tab.goto('/')
+    await expect(tab.locator('.docrow')).toContainText('v1')
+    await tab.getByLabel(/逻辑名/).fill(sourceKey)
+    await tab.getByLabel('标题').fill(title)
+    await tab.getByLabel(/选择文件/).setInputFiles({name:'x.md',mimeType:'text/plain',buffer:Buffer.from('校准周期 '+value+' 秒')})
+  }
+  const submit=async tab=>{
+    const response=tab.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/api/documents'))
+    tab.once('dialog',d=>d.accept())
+    await tab.getByRole('button',{name:'导入文档'}).click()
+    return (await response).status()
+  }
+  expect(await submit(b)).toBe(200)
+  expect(await submit(page)).toBe(409)
+  await expect(page.locator('.docrow')).toContainText('v2')
+  await expect(page.getByRole('alert')).toContainText('版本已变化')
+  await expect(page.getByText(/x.md/)).toBeVisible()
+  expect(await submit(page)).toBe(200)
+  await expect(page.locator('.docrow')).toContainText('v3')
+  expect((await request.delete('/api/documents/'+doc.id+'?revision=3')).ok()).toBeTruthy()
 })

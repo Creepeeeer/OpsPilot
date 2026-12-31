@@ -85,3 +85,12 @@ async def test_bad_embeddings(values):
     async with httpx.AsyncClient(base_url="http://127.0.0.1",transport=transport) as http:
         with pytest.raises((ProtocolError,Problem)):
             await Embeddings(http,"fake",2)(["x"])
+
+
+@pytest.mark.parametrize("key", ["", "dummy-test"])
+async def test_auth_optional(key):
+    async with local_ai() as (ai, url), client(url, key) as http:
+        messages, _ = request_parts(inputs())
+        await Chat(http, "fake").ainvoke(messages)
+        await Embeddings(http, "fake", 3)(["hello"])
+        assert ai.auth == [True if key else None] * 2

@@ -41,7 +41,11 @@ async def retrieve(store: Store, body: Search):
 @router.post("/api/documents")
 async def upload(store: Store, file: UploadFile,
                  source_key: Annotated[str, Form(alias="sourceKey", pattern=r"^[a-z0-9][a-z0-9._-]{0,127}$")],
-                 title: Annotated[str, Form()]):
+                 title: Annotated[str, Form()],
+                 doc_id: Annotated[int | None, Form(alias="documentId", ge=1, le=2**63-1)] = None,
+                 revision: Annotated[int | None, Form(alias="expectedRevision", ge=1, le=2**31-1)] = None):
+    if (doc_id is None) != (revision is None):
+        raise Problem(400, "INVALID_REQUEST", "覆盖时需同时提供文档 ID 和版本")
     title = title.strip()
     if not 1 <= len(title) <= 200 or "\0" in title:
         raise Problem(400, "INVALID_REQUEST", "标题无效")
@@ -51,7 +55,8 @@ async def upload(store: Store, file: UploadFile,
     raw = await file.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
         raise Problem(413, "FILE_TOO_LARGE", "文件不能超过 1 MiB")
-    return ok(await store.put(source_key, title, raw, name.endswith(".md")))
+    return ok(await store.put(source_key, title, raw, name.endswith(".md"),
+                              (str(doc_id), revision) if doc_id else None))
 
 
 @router.get("/api/documents")

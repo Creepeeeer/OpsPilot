@@ -16,7 +16,7 @@ def client(base: str, key: str):
             not (url.scheme == "https" or url.scheme == "http" and url.host in ("127.0.0.1", "::1"))):
         raise ValueError("需要受控的 HTTPS 或回环 API 地址")
     return httpx.AsyncClient(base_url=url, trust_env=False, follow_redirects=False,
-                             headers={"Authorization": f"Bearer {key}"}, timeout=20)
+                             headers={"Authorization": f"Bearer {key}"} if key else {}, timeout=20)
 
 
 async def post(http, path, **payload):

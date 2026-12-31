@@ -13,6 +13,7 @@ from tests.vectors import Vectors
 class LocalAI:
     def __init__(self):
         self.chats = []
+        self.auth = []
         self.batches = []
         self.fail_batch = None
         self.bad_ref = False
@@ -24,6 +25,8 @@ class LocalAI:
         self.malformed = False
 
     async def embeddings(self, request: Request):
+        self.auth.append(request.headers.get("authorization") == "Bearer dummy-test"
+                         if "authorization" in request.headers else None)
         body = await request.json()
         self.batches.append(len(body["input"]))
         if self.fail_batch == len(self.batches):
@@ -32,6 +35,8 @@ class LocalAI:
         return {"data": [{"index": i, "embedding": v} for i,v in reversed(list(enumerate(vectors)))]}
 
     async def chat(self, request: Request):
+        self.auth.append(request.headers.get("authorization") == "Bearer dummy-test"
+                         if "authorization" in request.headers else None)
         body = await request.json()
         self.chats.append(body)
         self.entered.set()

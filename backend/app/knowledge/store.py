@@ -103,7 +103,8 @@ class Knowledge:
             raise mismatch()
         return prefix
 
-    async def put(self, key: str, title: str, raw: bytes, markdown: bool):
+    async def put(self, key: str, title: str, raw: bytes, markdown: bool,
+                  expected: tuple[str, int] | None = None):
         content, digest, chunks = await asyncio.to_thread(prepare, raw, title, markdown)
         async with self.sessions() as session:
             pipeline = await self.check_model(session) + ("md" if markdown else "txt") + ":600:80:v1"
@@ -112,8 +113,14 @@ class Knowledge:
                 WHERE source_key=:key
             """), {"key": key})).first()
         result = {"sourceKey": key, "chunkCount": len(chunks)}
+        # 先核对用户看到的版本，避免旧页面覆盖新内容，或误改删除后同名重建的文档。
+        if expected and (not old or (str(old.id), old.revision) != expected):
+            raise conflict()
         if old and (old.title, old.content_hash, old.pipeline_key) == (title, digest, pipeline):
             return dict(result, id=str(old.id), revision=old.revision, action="UNCHANGED")
+
+        if old and expected is None:
+            raise conflict()
 
         # 等待向量时连接已归还。全部校验通过后才允许开始替换。
         rows = []

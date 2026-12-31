@@ -39,6 +39,6 @@ async def stack(database):
                 yield app, ai, client, config
 
 
-async def upload(client, body, title="合成手册", key="fixture"):
-    return await client.post("/api/documents", data={"sourceKey":key, "title":title},
+async def upload(client, body, title="合成手册", key="fixture", **expected):
+    return await client.post("/api/documents", data={"sourceKey":key, "title":title, **expected},
                              files={"file":("sample.md",body.encode())})

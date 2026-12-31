@@ -18,7 +18,7 @@ async def test_concurrent_http_writes(engine, other, existing):
     await initialize(engine, Vectors())
     barrier = asyncio.Barrier(2)
     if existing:
-        await Knowledge(engine, Vectors()).put("a", "old", b"old", True)
+        first = await Knowledge(engine, Vectors()).put("a", "old", b"old", True)
 
     class SyncVectors(Vectors):
         async def __call__(self, texts):
@@ -27,10 +27,11 @@ async def test_concurrent_http_writes(engine, other, existing):
             return await super().__call__(texts)
 
     async def submit(i):
+        expected = dict(documentId=first["id"], expectedRevision=1) if existing else {}
         app = create_app()
         app.state.knowledge = Knowledge(engine, SyncVectors("other" if i and other else "synthetic"))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
-            return await c.post("/api/documents", data={"sourceKey":"b" if other and i else "a", "title":str(i)},
+            return await c.post("/api/documents", data={"sourceKey":"b" if other and i else "a", "title":str(i), **expected},
                                 files={"file": ("test.md", str(i).encode())})
 
     responses = await asyncio.gather(submit(0), submit(1))
@@ -53,7 +54,7 @@ async def test_rollback_and_delete_race(engine):
     async with engine.begin() as conn:
         await conn.execute(text("ALTER TABLE knowledge_chunk ADD CHECK (ordinal < 1)"))
     with pytest.raises(IntegrityError):
-        await store.put("a","bad",b"# a\na\n# b\nb",True)
+        await store.put("a","bad",b"# a\na\n# b\nb",True,(first["id"],1))
     hit, = (await search.search(store, search.Search(query="original")))["hits"]
     assert (hit["revision"], hit["title"], hit["excerpt"]) == (1,"old","original")
     started, resume = asyncio.Event(), asyncio.Event()
@@ -65,7 +66,7 @@ async def test_rollback_and_delete_race(engine):
             return await super().__call__(texts)
 
     store.embed = Block()
-    update = asyncio.create_task(store.put("a","new",b"new",True))
+    update = asyncio.create_task(store.put("a","new",b"new",True,(first["id"],1)))
     await asyncio.wait_for(started.wait(), 5)
     assert engine.pool.checkedout() == 0
     await store.delete(int(first["id"]),1)
@@ -79,7 +80,7 @@ async def test_hybrid_single_snapshot(engine, monkeypatch):
     await initialize(engine, Vectors())
     store = Knowledge(engine, Vectors())
     query = search.Search(query="cycle")
-    await store.put("a","old",b"cycle 37",False)
+    first = await store.put("a","old",b"cycle 37",False)
     original = search.nearest
     selected, updated = asyncio.Event(), asyncio.Event()
 
@@ -92,7 +93,7 @@ async def test_hybrid_single_snapshot(engine, monkeypatch):
     monkeypatch.setattr(search, "nearest", pause)
     pending = asyncio.create_task(search.search(store, query))
     await asyncio.wait_for(selected.wait(), 5)
-    await store.put("a","new",b"cycle 53",False)
+    await store.put("a","new",b"cycle 53",False,(first["id"],1))
     updated.set()
     old, = (await pending)["hits"]
     new, = (await search.search(store,query))["hits"]

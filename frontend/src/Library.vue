@@ -48,6 +48,12 @@ function choose(event:Event) {
 async function upload() {
   if (!file.value || checkFile(file.value)) return
   const form = new FormData()
+  const seen = rows.value?.find(row=>row.sourceKey===key.value)
+  if (seen) {
+    if (!window.confirm(`确认按「${seen.title}」v${seen.revision} 导入？内容不同将替换该版本。`)) return
+    form.set('documentId',seen.id)
+    form.set('expectedRevision',String(seen.revision))
+  }
   form.set('file',file.value,file.value.name)
   form.set('sourceKey',key.value)
   form.set('title',title.value)
@@ -78,7 +84,7 @@ async function remove() {
   <div v-else class="library">
     <form class="panel importer" @submit.prevent="perform(upload)">
       <h2><UploadCloud/>导入文档</h2>
-      <p class="hint">相同逻辑名会替换旧版。内容、标题和处理规则未变时跳过向量生成。</p>
+      <p class="hint">覆盖前请翻到原文档所在页，确认所见版本。内容、标题和处理规则未变时跳过向量生成。</p>
       <fieldset :disabled="busy || !mode.embedding">
         <label>逻辑名 · sourceKey<input required pattern="[a-z0-9][a-z0-9._\-]{0,127}" v-model.trim="key" placeholder="queue-guide"></label>
         <label>标题<input required maxlength="200" v-model.trim="title" placeholder="排队排障手册"></label>

@@ -16,7 +16,7 @@ async def test_search(engine):
     await initialize(engine, store.embed)
     app = create_app()
     app.state.knowledge = store
-    await store.put("sample","guide",b"# a\nqueue\n# b\nqueue\n# c\nother",True)
+    old = await store.put("sample","guide",b"# a\nqueue\n# b\nqueue\n# c\nother",True)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         async def post(strategy, q="queue"):
             return await client.post("/api/retrieval/search",json={"strategy":strategy,"query":q})
@@ -29,7 +29,7 @@ async def test_search(engine):
             assert hits[0]["id"] == "D1" and (hits[0]["rrfScore"] is None) == (strategy!="HYBRID")
         assert not (await post("BM25","zzz")).json()["data"]["hits"]
         assert (await post("HYBRID","zzz")).json()["data"]["hits"][0]["keywordRank"] is None
-        await store.put("sample","new",b"queue new",True)
+        await store.put("sample","new",b"queue new",True,(old["id"],1))
         assert (await post("HYBRID")).json()["data"]["hits"][0]["revision"] == 2
         store.embed = Vectors(model="other")
         assert (await post("VECTOR")).json()["code"] == "MODEL_MISMATCH"
