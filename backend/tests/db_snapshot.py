@@ -105,3 +105,39 @@ async def test_hybrid_single_snapshot(engine, monkeypatch):
         assert hit["vectorRank"] == hit["keywordRank"] == 1
     assert old["chunkId"] != new["chunkId"]
     print("混合快照", old["revision"], new["revision"])
+
+
+@pytest.mark.parametrize("action", ["rollback","delete","cancel"])
+async def test_during_snapshot(engine,monkeypatch,action):
+    await initialize(engine,Vectors())
+    store = Knowledge(engine,Vectors())
+    doc = await store.put("doc","v1",b"cycle 37",False)
+    ready, release = asyncio.Event(), asyncio.Event()
+    original = search.nearest
+
+    async def pause(session,vector):
+        rows = await original(session,vector)
+        ready.set()
+        await asyncio.wait_for(release.wait(),5)
+        return rows
+
+    monkeypatch.setattr(search,"nearest",pause)
+    q = search.Search(query="cycle")
+    task = asyncio.create_task(search.search(store,q))
+    await asyncio.wait_for(ready.wait(),5)
+    if action=="rollback":
+        async with engine.connect() as db:
+            await db.execute(text("DELETE FROM knowledge_document WHERE id=:i"),{"i":int(doc["id"])})
+            await db.rollback()
+    elif action=="delete":
+        await store.delete(int(doc["id"]),1)
+    else:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    release.set()
+    if action!="cancel":
+        hit, = (await task)["hits"]
+        assert hit["revision"]==1 and hit["vectorRank"]==hit["keywordRank"]==1
+    assert bool((await search.search(store,q))["hits"]) == (action!="delete")
+    assert engine.pool.checkedout()==0

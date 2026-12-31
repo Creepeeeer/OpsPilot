@@ -105,3 +105,4 @@ async def test_late_build_and_cancel(engine, monkeypatch):
         await s.search(store,query)
     monkeypatch.setattr(s, "build_bm25", slow)
     assert not (await s.search(store,query))["hits"] and calls == [1,1,0]
+    assert engine.pool.checkedout()==0

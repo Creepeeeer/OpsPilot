@@ -53,11 +53,10 @@ async def vectors(embed: Embedder, texts: list[str]):
         raise DependencyUnavailable from None
 
 
-async def dimension_of(session):
-    return await session.scalar(text("""
-        SELECT atttypmod FROM pg_attribute WHERE attrelid='knowledge_chunk'::regclass
-        AND attname='embedding' AND atttypid='vector'::regtype AND NOT attisdropped
-    """))
+_DIMENSION = """
+    SELECT atttypmod FROM pg_attribute WHERE attrelid='knowledge_chunk'::regclass
+    AND attname='embedding' AND atttypid='vector'::regtype AND NOT attisdropped
+"""
 
 
 async def initialize(engine: AsyncEngine, embed: Embedder):
@@ -70,7 +69,7 @@ async def initialize(engine: AsyncEngine, embed: Embedder):
         for statement in ddl.format(dimension=dim).split(";"):
             if statement.strip():
                 await conn.execute(text(statement))
-        if await dimension_of(conn) != dim:
+        if await conn.scalar(text(_DIMENSION)) != dim:
             raise mismatch()
 
 
@@ -103,10 +102,12 @@ class Knowledge:
         prefix = f"{embed.dimension}:{embed.model}|"
         if not embed.model or "|" in embed.model or len(prefix) > 235:
             raise mismatch()
-        wrong = await session.scalar(text("""
-            SELECT 1 FROM knowledge_document WHERE NOT starts_with(pipeline_key, :prefix) LIMIT 1
-        """), {"prefix": prefix})
-        if wrong or await dimension_of(session) != embed.dimension:
+        # 模型身份和实际维度都必须匹配，在同一次数据库往返中完成校验。
+        wrong, dimension = (await session.execute(text(f"""
+            SELECT EXISTS(SELECT FROM knowledge_document WHERE NOT starts_with(pipeline_key, :prefix)),
+                   ({_DIMENSION})
+        """), {"prefix": prefix})).one()
+        if wrong or dimension != embed.dimension:
             raise mismatch()
         return prefix
 
