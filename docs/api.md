@@ -174,3 +174,9 @@ data: {"requestId":"req-008","id":"T1","tool":"getQueueStatus","status":"OK","su
 诊断成功响应和 SSE 终态在 data 同级增加 metrics。知识库成功响应也带当前请求的 metrics。保留原 usage 口径。calls 分 chat、embedding（批）、rerank、tool，分别含 attempts、success、failed、cancelled、elapsedMs。cacheHits 区分 bm25 与 tool。elapsedMs 是从开始到响应组装的单调时钟差，不含网络传输，不累加重叠操作。firstEventMs 为首事件组装时间，同步诊断取最终响应时间。轨迹在落库前采样，未发事件时为 null。slowest 为耗时最长的已完成图阶段。
 
 tokens 按 input、output、embedding 分列已知和 known、已报告次数 reported、预期次数 expected。未报告为 null，零按零计。gaps 列缺失项。仅允许服务端显式注入 Settings.prices（Prices 的 currency、tokens_per_unit、input、output、embedding、rerank_per_call）。本地工具不计费。按十进制计算，缺用量或价格则 amount 为 null。前端可在诊断结果展开查看。
+
+## 故障与预算
+
+诊断图总时限 30 秒，聊天最多 5 次、工具最多 4 次（单次不超过 3 秒），各阶段受剩余时限约束。HTTPX 每次请求超时设为 20 秒，查询向量含退避另限总计 20 秒。默认单次尝试。仅本机实验可注入指向回环的 Embeddings(retry_reads=True)，查询向量遇到 429、502、503、504 时等待 50 ms，时间允许才再试一次。其他异常、取消、读超时、写入、聊天、工具及 SSE 均不自动重放。调用尝试分别计入 metrics。
+
+检索参数 allowKeywordFallback 默认 false，显式选中后仅上述临时向量故障可切换 BM25，返回真实 strategy 与 VECTOR_TEMPORARILY_UNAVAILABLE 警告。工作台仅单路检索可勾选，对比、问答和诊断不启用。无命中仍是空 hits，依赖失败默认 503，协议错误 502，模型身份冲突 409。

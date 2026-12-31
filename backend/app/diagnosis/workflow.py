@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
 from app.diagnosis.trace import Trace
+from app.knowledge.search import remaining_time
 from app.meter import measure, chat_usage
 from app.diagnosis.chat import DependencyUnavailable, DiagnosisChat, ProtocolError, parse_reply
 from app.diagnosis.report import Candidate, Citation, StopReason, VerifiedReport, finalize
@@ -106,6 +107,7 @@ class _Context:
 async def retrieve(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
     ctx = runtime.context
     await ctx.check_connection()
+    token = remaining_time.set(ctx.executor.remaining)
     try:
         async with asyncio.timeout(ctx.executor.remaining()):
             documents = await ctx.search(state["question"])
@@ -113,6 +115,8 @@ async def retrieve(state: DiagnosisState, runtime: Runtime[_Context]) -> dict:
         return {"steps": ("retrieve",), "stop_reason": "TIMEOUT"}
     except OSError:
         raise DependencyUnavailable from None
+    finally:
+        remaining_time.reset(token)
     return {"steps": ("retrieve",), "documents": documents}
 
 

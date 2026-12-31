@@ -23,6 +23,10 @@ class DependencyUnavailable(Exception):
     """已知上游故障，调用方仅返回固定提示。"""
 
 
+class TemporaryUnavailable(DependencyUnavailable):
+    """可识别的暂时性 HTTP 错误，是否重试由调用方决定。"""
+
+
 class ProtocolError(Exception):
     """模型响应不满足可安全执行或核验的协议。"""
 

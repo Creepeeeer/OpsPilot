@@ -7,7 +7,7 @@ import httpx
 from langchain_core.messages import AIMessage, convert_to_openai_messages
 
 from app.meter import current
-from app.diagnosis.chat import DependencyUnavailable, ProtocolError
+from app.diagnosis.chat import DependencyUnavailable, ProtocolError, TemporaryUnavailable
 from app.knowledge.store import validate_vectors
 
 
@@ -23,6 +23,8 @@ def client(base: str, key: str):
 async def post(http, path, **payload):
     try:
         response = await http.post(path, json=payload)
+        if response.status_code in (429,502,503,504):
+            raise TemporaryUnavailable
         response.raise_for_status()
         return response.json()
     except httpx.TimeoutException:
@@ -71,6 +73,7 @@ class Embeddings:
     http: httpx.AsyncClient
     model: str
     dimension: int
+    retry_reads: bool = False
 
     async def __call__(self, texts):
         data = await post(self.http, "embeddings", model=self.model, input=texts)

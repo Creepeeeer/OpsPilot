@@ -47,3 +47,36 @@ async def test_configured_app(database):
             assert (await c.post(URL,json=BODY)).json()["data"]["usage"]["inputTokens"] is None
         assert len(ai.chats)==7 and (await client.get("/api/documents")).json()["data"]["total"] == 1
     assert http.is_closed and app.state.knowledge is None
+
+
+@pytest.mark.anyio
+async def test_explicit_fallback(database):
+    async with stack(database) as (app,ai,c,_):
+        kb = app.state.knowledge
+        kb.embed = replace(kb.embed,retry_reads=True)
+        ai.embedding_status=[503]
+        before = len(ai.batches)
+        assert (await upload(c,"queue")).status_code==503 and len(ai.batches)==before+1
+        await upload(c,"queue")
+        for mode in ("VECTOR","HYBRID"):
+            for allow in (False,True):
+                before = len(ai.batches)
+                ai.embedding_status = [503,503]
+                r = await c.post("/api/retrieval/search",json=dict(query="queue",strategy=mode,
+                                                                  allowKeywordFallback=allow))
+                assert len(ai.batches)==before+2
+                if allow:
+                    data = r.json()["data"]
+                    assert data["strategy"]=="BM25" and data["warnings"]==["VECTOR_TEMPORARILY_UNAVAILABLE"]
+                    assert data["hits"][0]["vectorRank"] is None
+                    assert r.json()["metrics"]["calls"]["embedding"]["failed"]==2
+                else:
+                    assert r.status_code==503
+        ai.embedding_status=[503,503]
+        events = parse(await c.post(URL+"/stream",json=BODY))
+        assert [e for e,_ in events]==["error"] and not ai.chats
+        assert app.state.knowledge.engine.pool.checkedout()==0
+        ai.embedding_status=[503]
+        normal = parse(await c.post(URL+"/stream",json=BODY))[-1][1]
+        assert normal["metrics"]["calls"]["embedding"]["attempts"]==2
+        assert normal["data"]["usage"]["modelCalls"]==len(ai.chats)==3

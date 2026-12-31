@@ -15,6 +15,8 @@ class LocalAI:
         self.chats = []
         self.auth = []
         self.batches = []
+        self.embedding_status = []
+        self.embedding_gate = None
         self.fail_batch = None
         self.bad_ref = False
         self.entered = asyncio.Event()
@@ -29,6 +31,10 @@ class LocalAI:
                          if "authorization" in request.headers else None)
         body = await request.json()
         self.batches.append(len(body["input"]))
+        if self.embedding_gate:
+            await self.embedding_gate.wait()
+        if self.embedding_status:
+            return Response(status_code=self.embedding_status.pop(0))
         if self.fail_batch == len(self.batches):
             return Response("PRIVATE", status_code=500)
         vectors = await Vectors()(body["input"])

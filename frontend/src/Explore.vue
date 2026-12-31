@@ -8,8 +8,9 @@ import { api, identity, mixedVersions, message, type Hit } from './kb'
 const props = defineProps<{mode:KnowledgeMode}>()
 const strategies = ['BM25','VECTOR','HYBRID']
 const strategy = ref(props.mode.embedding ? 'HYBRID' : 'BM25')
+const allowFallback = ref(false)
 const query = ref('')
-const columns = ref<{name:string; hits:Hit[]; error?:string}[]>([])
+const columns = ref<{name:string; hits:Hit[]; error?:string; degraded?:boolean}[]>([])
 interface Answer { answer:string; status:string; citations:(Citation & {documentId:string; chunkId:string})[] }
 const answered = ref<Answer>()
 const problem = ref('')
@@ -63,9 +64,12 @@ function submit(action:'search'|'compare'|'ask'|'follow') {
     columns.value = []
     const results = await Promise.all((action==='compare' ? strategies : [strategy.value]).map(async name=>{
       try {
-        const result = await post<{hits:Hit[]; strategy:string}>('retrieval/search',{query:text,strategy:name})
-        if (result.strategy !== name) throw Error()
-        return {name,hits:result.hits}
+        const allow = action==='search' && allowFallback.value && name!=='BM25'
+        const result = await post<{hits:Hit[]; strategy:string; warnings:string[]}>('retrieval/search',
+          {query:text,strategy:name,...(allow && {allowKeywordFallback:true})})
+        const degraded = allow && result.strategy==='BM25' && result.warnings.includes('VECTOR_TEMPORARILY_UNAVAILABLE')
+        if (result.strategy !== name && !degraded) throw Error()
+        return {name:result.strategy,hits:result.hits,degraded}
       } catch(e) { return {name,hits:[],error:message(e)} }
     }))
     if (controller===current) {
@@ -96,6 +100,9 @@ function submit(action:'search'|'compare'|'ask'|'follow') {
         <button v-if="history.length || busy" type="button" @click="clearTopic">清空上下文</button>
         <button v-if="busy" type="button" @click="cancel">取消</button>
       </div>
+      <label v-if="mode.embedding && strategy!=='BM25'" class="fallback">
+        <input type="checkbox" v-model="allowFallback" :disabled="busy">单路检索遇到向量服务临时故障时允许仅查关键词
+      </label>
       <p v-if="history.length" class="hint">追问会参考最近 {{ history.length }} 个问题并重新检索。点击「提问」开始新话题。</p>
       <p class="hint">{{ mode.embedding ? '对比会分别请求三路，可能调用两次查询向量。仅按名次比较。' : '向量服务未启用，仅可用 BM25。' }}
         {{ !mode.chat ? '聊天服务未配置。' : '提问仅使用文档，不查询现场工具。' }}</p>
@@ -113,6 +120,7 @@ function submit(action:'search'|'compare'|'ask'|'follow') {
       <div class="columns">
         <article class="panel" v-for="column in columns" :key="column.name">
           <h2>{{ column.name }} <small v-if="!column.error">{{ column.hits.length }} 个片段</small></h2>
+          <p v-if="column.degraded" class="warn" role="alert">向量服务暂时不可用，仅展示 BM25 关键词匹配，可能漏掉同义表达。</p>
           <p v-if="column.error" role="alert" class="error">{{ column.error }}</p>
           <p v-else-if="!column.hits.length" class="hint">未找到匹配片段</p>
           <div v-for="h in column.hits" :key="identity(h)" class="hit">
@@ -128,6 +136,8 @@ function submit(action:'search'|'compare'|'ask'|'follow') {
 </template>
 
 <style scoped>
+.fallback {display:flex;align-items:center;gap:8px;margin-top:14px;font-size:14px}
+.fallback input {width:16px;height:16px}
 textarea {height:88px;padding:12px}
 .actions {flex-wrap:wrap;margin-top:12px}
 select {width:auto;appearance:auto;padding:0 12px}

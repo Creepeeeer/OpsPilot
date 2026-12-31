@@ -1,5 +1,6 @@
 import asyncio
 import json
+from contextvars import ContextVar
 from time import perf_counter
 from typing import Literal
 
@@ -7,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy import text
 
 from app.meter import measure, cache_hit
-from app.diagnosis.chat import DependencyUnavailable, ProtocolError
+from app.diagnosis.chat import DependencyUnavailable, ProtocolError, TemporaryUnavailable
 from app.knowledge.store import Knowledge, Problem, vectors
 from app.retrieval.ranking import bm25, build_bm25, rrf
 
@@ -18,6 +19,7 @@ class Search(BaseModel):
     strategy: Literal["VECTOR", "BM25", "HYBRID"] = "HYBRID"
     top_k: int = Field(default=5, ge=1, le=10, alias="topK")
     rerank: bool = False
+    allow_fallback: bool = Field(default=False, alias="allowKeywordFallback")
 
 
 _SELECT = """
@@ -108,13 +110,50 @@ async def rescore(reranker, query: str, documents: list[str], timeout=2.0):
         return None
 
 
+remaining_time = ContextVar("remaining_time", default=None)
+
+
+async def query_vector(encoder, query: str, sleep=asyncio.sleep):
+    from app.compatible import Embeddings
+
+    # 只重试显式启用的回环向量读取，写入和聊天共用的底层 HTTP 不重放。
+    allowed = (isinstance(encoder, Embeddings) and encoder.retry_reads
+               and encoder.http.base_url.host in ("127.0.0.1","::1"))
+    remaining = remaining_time.get()
+    budget = min(20., remaining()) if remaining else 20.
+    if budget <= 0:
+        raise DependencyUnavailable
+    loop = asyncio.get_running_loop()
+    deadline = loop.time()+budget
+    try:
+        async with asyncio.timeout_at(deadline):
+            try:
+                return (await vectors(encoder,[query]))[0]
+            except TemporaryUnavailable:
+                if not allowed or deadline-loop.time() <= .05:
+                    raise
+                await sleep(.05)
+                if loop.time() >= deadline or (remaining and remaining() <= 0):
+                    raise
+                return (await vectors(encoder,[query]))[0]
+    except TimeoutError:
+        raise DependencyUnavailable from None
+
+
 async def search(store: Knowledge, query: Search) -> dict:
     start = perf_counter()
     if query.rerank and store.reranker is None:
         raise Problem(400, "INVALID_REQUEST", "尚未启用精排，请关闭 rerank")
+    warnings, applied = [], False
     vector = None
     if query.strategy != "BM25":
-        vector, = await vectors(store.encoder(), [query.query])
+        try:
+            vector = await query_vector(store.encoder(), query.query)
+        except TemporaryUnavailable:
+            if not query.allow_fallback:
+                raise
+            query = query.model_copy(update={"strategy":"BM25"})
+            warnings.append("VECTOR_TEMPORARILY_UNAVAILABLE")
     nearby, task = [], None
     # 两路在同一快照读取。离开事务后只对已取出的正文打分，不按 ID 回查。
     async with store.sessions() as session:
@@ -127,7 +166,6 @@ async def search(store: Knowledge, query: Search) -> dict:
     # 单个等待者取消不影响共享构建；等待前已释放数据库连接。
     snapshot = await asyncio.shield(task) if task else None
     hits = await asyncio.to_thread(combine, query, nearby, snapshot)
-    warnings, applied = [], False
     if query.rerank and hits:
         scores = await rescore(store.reranker, query.query, [h["excerpt"] for h in hits])
         if scores is None:
