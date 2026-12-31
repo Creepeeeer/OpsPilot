@@ -48,7 +48,7 @@ async def test_visible_revisions(database):
         assert prior["answer"] == old and prior["citations"][0]["revision"] == 2
         await verify(3,"53")
         ai.fail_batch = len(ai.batches)+2
-        assert (await upload(client, "# section\n校准周期\n"*17, documentId=doc, expectedRevision=3)).status_code == 503
+        assert (await upload(client, "".join(f"# section{i}\n校准周期\n" for i in range(17)), documentId=doc, expectedRevision=3)).status_code == 503
         await verify(3,"53")
         ai.bad_ref = True
         assert (await ask()).json()["code"] == "INVALID_EVIDENCE"

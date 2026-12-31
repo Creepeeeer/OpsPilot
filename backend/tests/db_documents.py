@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -30,7 +31,8 @@ async def test_documents(engine):
         assert (await client.delete(path+"?revision=1")).status_code == 409
         assert (await client.delete(path)).status_code == 400
         store.embed = Vectors(fault="second")
-        assert (await post("bad", b"# x\na\n"*18, rev=2)).status_code == 503
+        assert (await post("bad", "".join(f"# x{i}\na\n" for i in range(18)).encode(), rev=2)).status_code == 503
+        assert store.embed.batches == [16,2]
         assert (await client.get(url)).json()["data"]["records"][0]["title"] == "second"
         assert (await client.delete(path+"?revision=2")).status_code == 200
         assert (await client.delete(path+"?revision=2")).status_code == 404
@@ -51,3 +53,35 @@ async def test_race(engine):
     results = await asyncio.gather(*(Knowledge(engine, Block()).put("one", t, b"new", True, (old["id"], 1))
                                      for t in ("a","b")), return_exceptions=True)
     assert sorted(x.status if isinstance(x, Problem) else x["revision"] for x in results) == [2,409]
+
+
+@pytest.mark.anyio
+async def test_incremental(engine):
+    await initialize(engine, Vectors())
+    embed = Vectors()
+    store = Knowledge(engine, embed)
+    previous = None
+    base = "# A\na\n# B\nb\n# C\nc\n# C\nc\n"
+    middle = base.replace("b", "changed")
+    front = "# X\nx\n" + middle
+    rename = front.replace("# B", "# D")
+    last_id = 0
+    for body, encoded in [(base,3),(base,0),(middle,1),(front,1),(rename,1),(middle.replace("# B","# D"),0)]:
+        before = len(embed.batches)
+        doc = await store.put("inc", "test", body.encode(), True, previous)
+        previous = doc["id"], doc["revision"]
+        assert embed.batches[before:] == ([encoded] if encoded else [])
+        async with store.sessions() as session:
+            rows = (await session.execute(text(
+                "SELECT id,section_path,body,embedding::text FROM knowledge_chunk ORDER BY ordinal"
+            ))).all()
+        if doc["action"] != "UNCHANGED":
+            assert rows[0].id > last_id
+        last_id = rows[-1].id
+        all_text = [f"{r.section_path} {r.body}" for r in rows]
+        assert [json.loads(r[3]) for r in rows] == await Vectors()(all_text)
+        print("ENCODE", doc["revision"], encoded, len(rows))
+    store.embed = Vectors(model="incompatible")
+    with pytest.raises(Problem) as error:
+        await store.put("inc", "test", base.encode(), True, previous)
+    assert error.value.code == "MODEL_MISMATCH" and not store.embed.batches

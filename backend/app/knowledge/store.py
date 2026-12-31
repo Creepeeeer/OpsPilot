@@ -126,11 +126,24 @@ class Knowledge:
         if old and expected is None:
             raise conflict()
 
-        # 等待向量时连接已归还。全部校验通过后才允许开始替换。
-        rows = []
-        for offset in range(0, len(chunks), 16):
-            batch = chunks[offset:offset + 16]
-            rows.extend(await vectors(self.encoder(), [f"{c.section_path} {c.body}" for c in batch]))
+        # 只复用同一管线、同一旧修订的完整输入。片段移动不影响编码，新证据仍分配新 ID。
+        texts = [f"{c.section_path} {c.body}" for c in chunks]
+        encoded = {}
+        if old and old.pipeline_key == pipeline:
+            async with self.sessions() as session:
+                existing = (await session.execute(text("""
+                    SELECT c.section_path,c.body,c.embedding::text
+                    FROM knowledge_chunk c JOIN knowledge_document d ON d.id=c.document_id
+                    WHERE d.id=:id AND d.revision=:rev
+                """), {"id":old.id, "rev":old.revision})).all()
+            for path, body, vector in existing:
+                encoded[f"{path} {body}"] = json.loads(vector)
+        # 保留首次出现的次序，重复段只编码一次。等待外部请求时不占连接。
+        missing = list(dict.fromkeys(t for t in texts if t not in encoded))
+        for offset in range(0, len(missing), 16):
+            batch = missing[offset:offset + 16]
+            encoded.update(zip(batch, await vectors(self.encoder(), batch), strict=True))
+        rows = validate_vectors([encoded[t] for t in texts], len(chunks), self.encoder().dimension)
         params = dict(key=key, title=title, content=content, digest=digest, pipeline=pipeline)
         try:
             async with self.sessions.begin() as session:
