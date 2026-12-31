@@ -85,6 +85,10 @@ class Knowledge:
         self.engine = engine
         self.sessions = async_sessionmaker(engine)
         self.embed = embed
+        self.cache_limit = 2_000_000  # 只保留一个版本，限制可缓存的索引输入字符数。
+        self.index_lock = asyncio.Lock()
+        self.index_tasks: dict[tuple, asyncio.Task] = {}
+        self.cached_index = None
 
     def encoder(self):
         if not self.embed:
@@ -153,6 +157,7 @@ class Knowledge:
                     VALUES (:id,:ordinal,:path,:body,CAST(:vector AS vector))
                 """), [dict(id=row.id, ordinal=c.ordinal, path=c.section_path, body=c.body,
                             vector=json.dumps(v)) for c, v in zip(chunks, rows, strict=True)])
+                await session.execute(text("UPDATE knowledge_generation SET version=version+1"))
         except IntegrityError as exc:
             if getattr(exc.orig, "sqlstate", None) == "23505":
                 raise conflict() from None
@@ -181,4 +186,5 @@ class Knowledge:
                 if await session.scalar(text("SELECT 1 FROM knowledge_document WHERE id=:id"), params):
                     raise conflict()
                 raise Problem(404, "NOT_FOUND", "文档不存在")
+            await session.execute(text("UPDATE knowledge_generation SET version=version+1"))
         return {"id": str(doc_id), "deleted": True}

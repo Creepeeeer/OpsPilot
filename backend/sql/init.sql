@@ -20,3 +20,8 @@ CREATE TABLE IF NOT EXISTS knowledge_chunk (
     created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE(document_id, ordinal)
 );
+CREATE TABLE IF NOT EXISTS knowledge_generation (
+    singleton boolean PRIMARY KEY CHECK (singleton),
+    version bigint NOT NULL
+);
+INSERT INTO knowledge_generation VALUES (true, 0) ON CONFLICT DO NOTHING;

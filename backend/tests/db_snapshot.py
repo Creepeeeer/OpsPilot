@@ -53,9 +53,12 @@ async def test_rollback_and_delete_race(engine):
     first = await store.put("a","old",b"original",True)
     async with engine.begin() as conn:
         await conn.execute(text("ALTER TABLE knowledge_chunk ADD CHECK (ordinal < 1)"))
+    before = (await search.search(store, search.Search(query="original")))["hits"]
+    cached = store.cached_index
     with pytest.raises(IntegrityError):
         await store.put("a","bad",b"# a\na\n# b\nb",True,(first["id"],1))
     hit, = (await search.search(store, search.Search(query="original")))["hits"]
+    assert [hit] == before and store.cached_index is cached
     assert (hit["revision"], hit["title"], hit["excerpt"]) == (1,"old","original")
     started, resume = asyncio.Event(), asyncio.Event()
 
