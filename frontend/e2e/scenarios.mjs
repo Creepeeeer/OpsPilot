@@ -22,3 +22,11 @@ export async function checkCases(page) {
   await expect(page.getByText(/样例日志仅提供/)).toBeVisible()
   expect(calls).toHaveLength(3)
 }
+
+export async function checkWidth(page,width,mode){
+  await page.screenshot({path:'../backend/build/output/playwright/'+mode+width+'.png',fullPage:true})
+  for (const zoom of ['100%','125%']){
+    await page.evaluate(value=>{document.body.style.zoom=value},zoom)
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+  }
+}

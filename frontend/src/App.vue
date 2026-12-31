@@ -102,7 +102,7 @@ async function start() {
     <div class="wrap bar">
       <div class="brand"><img src="/mark.svg" alt="">OpsPilot</div>
       <span class="connection" :class="connection"><i/>{{ { ready: '服务已连接', offline: '未连接', checking: '连接中' }[connection] }}</span>
-      <span class="mode"><FlaskConical/>{{ knowledge ? '本地知识库 · 回放观测' : '模型替身 · 回放观测' }}</span>
+      <span class="mode"><FlaskConical/>{{ knowledge ? '本地知识库 · 回放观测' : '离线回放 · 模型替身' }}</span>
     </div>
   </header>
   <main class="wrap">
@@ -176,6 +176,7 @@ async function start() {
               {{ report.status === 'SUPPORTED' ? '有证据支持' : '证据不足' }}
             </small>
           </h2>
+          <p v-if="report" class="conclusion">{{ report.conclusion }}</p>
           <ol v-if="steps.length" class="timeline">
             <li>{{ busy ? '正在接收 SSE' : '本次事件摘要' }}</li>
             <li v-for="(step,i) in steps" :key="i">
@@ -188,7 +189,6 @@ async function start() {
           <div v-if="error" role="alert" class="error"><AlertCircle/>执行失败 · {{ error }}</div>
           <div v-else-if="stopped" class="waiting"><Square/>已停止，可重新发起诊断</div>
           <template v-else-if="report">
-            <p class="conclusion">{{ report.conclusion }}</p>
             <div class="finding"><AlertCircle/><strong>信息缺口</strong><span>{{ report.unknowns.join(' ') }}</span></div>
             <div class="finding"><ArrowRight/><strong>下一步</strong><span>{{ report.nextChecks.join(' ') }}</span></div>
             <footer>

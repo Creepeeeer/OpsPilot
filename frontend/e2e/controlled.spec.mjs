@@ -1,3 +1,4 @@
+import { checkWidth } from './scenarios.mjs'
 import { expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
@@ -5,7 +6,8 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByText('服务已连接')).toBeVisible()
 })
 
-test('慢流、重复点击、停止与旧请求晚到', async ({page}) => {
+for(const width of [1440,390]) test('慢流、重复点击、停止与旧请求晚到 '+width, async ({page}) => {
+  await page.setViewportSize({width,height:860})
   await page.evaluate(() => {
     const send = window.fetch
     window.calls = 0
@@ -36,6 +38,15 @@ test('慢流、重复点击、停止与旧请求晚到', async ({page}) => {
   await expect(page.getByText(/Worker 已停止/)).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(await page.evaluate(()=>window.calls)).toBe(2)
+  await page.getByText('固定本次结果').press('Enter')
+  await page.getByLabel('回放案例').selectOption({label:'R02'})
+  await start.click()
+  await expect(page.getByText('核验完成')).toBeVisible()
+  await checkWidth(page,width,'report')
+  await page.getByText('与当前结果对比').press('Enter')
+  await expect(page.getByText('回放对比')).toBeVisible()
+  await checkWidth(page,width,'compare')
+  expect(await page.evaluate(()=>window.calls)).toBe(3)
 })
 
 test('手册检索忽略迟到结果并处理不可用服务', async ({page}) => {

@@ -136,3 +136,22 @@ footer code {margin-left:auto;font-size:12px}
   .conclusions {font-size:14px}
   .tool-row>code {padding:0 6px}
 }
+body {margin:0}
+section {grid-template-columns:minmax(0,1fr)}
+.panel .warn:not(small),.query+.warn,.docs .ok {padding:10px 14px;border-radius:9px;line-height:1.6}
+summary:focus-visible {outline-offset:-3px}
+.conclusion {background:#eff5ff;border-left:3px solid var(--blue);border-radius:6px;padding:13px 16px}
+.timeline {padding-bottom:8px}
+footer code {color:#315388;background:#eef3fb;border-radius:5px;padding:5px 8px}
+.meter summary::after {content:'展开';margin-left:auto;flex:none;font-size:12px}
+.meter[open] summary::after {content:'收起'}
+@media(max-width:580px){
+  nav {gap:0;flex-wrap:wrap}
+  nav button {flex:1;min-width:84px;font-size:13px;padding:0 3px;gap:4px}
+  .controls {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .actions,.pins,h2 {flex-wrap:wrap}
+  .mode {width:100%;justify-content:center}
+  .report h2 small {margin-left:0}
+  .heading {gap:8px}
+  .pins button {flex:auto}
+}

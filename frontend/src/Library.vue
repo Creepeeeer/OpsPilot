@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Files, UploadCloud, Trash2, RefreshCw, FileText } from '@lucide/vue'
 import { api, ApiError, checkFile, message, type DocumentRow } from './kb'
 import type { KnowledgeMode } from './api'
@@ -16,6 +16,7 @@ const page = ref(1)
 const total = ref(0)
 const size = 5
 const pending = ref<DocumentRow>()
+const target = computed(()=>rows.value?.find(row=>row.sourceKey===key.value))
 const dialog = ref<HTMLDialogElement>()
 
 async function load(n:number) {
@@ -48,7 +49,7 @@ function choose(event:Event) {
 async function upload() {
   if (!file.value || checkFile(file.value)) return
   const form = new FormData()
-  const seen = rows.value?.find(row=>row.sourceKey===key.value)
+  const seen = target.value
   if (seen) {
     if (!window.confirm(`确认按「${seen.title}」v${seen.revision} 导入？内容不同将替换该版本。`)) return
     form.set('documentId',seen.id)
@@ -87,6 +88,11 @@ async function remove() {
       <p class="hint">覆盖前请翻到原文档所在页，确认所见版本。内容、标题和处理规则未变时跳过向量生成。</p>
       <fieldset :disabled="busy || !mode.embedding">
         <label>逻辑名 · sourceKey<input required pattern="[a-z0-9][a-z0-9._\-]{0,127}" v-model.trim="key" placeholder="queue-guide"></label>
+        <p v-if="key" class="revision" aria-live="polite">
+          <strong>{{ key }}</strong>
+          <template v-if="target">当前 v{{ target.revision }} · 变更将替换旧版及其片段，需再次确认。</template>
+          <template v-else>本页未匹配 · 仅尝试新增，不覆盖其他页的同名文档。</template>
+        </p>
         <label>标题<input required maxlength="200" v-model.trim="title" placeholder="排队排障手册"></label>
         <label class="pick">选择文件<input type="file" accept=".md,.txt" required @change="choose">
           <span>{{ file ? file.name+' · '+file.size+' 字节' : 'Markdown / TXT · UTF-8 · 最大 1 MiB' }}</span>
@@ -127,6 +133,9 @@ async function remove() {
 fieldset {border:0;padding:0;margin:20px 0 0;min-width:0;display:grid;gap:18px}
 input {display:block;width:100%;font:inherit;font-weight:400;border-radius:8px;border:1px solid #ccd6e5;padding:11px;margin-top:6px}
 .pick {border:1px dashed #9fb4dd;background:#f4f8ff;border-radius:10px;padding:16px}
+.revision {margin-top:-6px;background:#eef4ff;border-left:3px solid var(--blue);padding:10px 12px;color:#385279;font-size:13px;line-height:1.65}
+.revision strong {display:block}
+fieldset {grid-template-columns:minmax(0,1fr)}
 .pick input {border:none;padding:8px 0}
 .pick span,.docrow p {font-size:13px;color:var(--muted);font-weight:400;line-height:1.6}
 .docs {display:block}

@@ -1,4 +1,4 @@
-import {checkCases} from './scenarios.mjs'
+import {checkCases,checkWidth} from './scenarios.mjs'
 import { test, expect } from '@playwright/test'
 
 const title = '合成校准规则'
@@ -271,4 +271,46 @@ test('受控轨迹缺失、超时与换例取消，报告保留', async({page})=
   await expect(times).toHaveText(['0 ms','未知'])
   release()
   await expect(times).toHaveText(['0 ms','未知'])
+})
+
+for (const width of [1440,390]) test('导入到追问 · '+width,async({page,request})=>{
+  await page.setViewportSize({width,height:880})
+  const button=name=>page.getByRole('button',{name,exact:true})
+  const calls=[]
+  page.on('request',r=>{ if(r.method()==='POST') calls.push(new URL(r.url()).pathname) })
+  const key='calibration-'+ 'x'.repeat(110)
+  await page.getByLabel(/逻辑名/).fill(key)
+  await page.getByLabel('标题').fill(title)
+  await page.getByLabel(/选择文件/).setInputFiles({name:'test.md',mimeType:'text/plain',
+    buffer:Buffer.from('合成手册 · 校准周期 37 秒\n\n```\n'+ 'LOG'.repeat(75)+'\n```')})
+  await button('导入文档').press('Enter')
+  await expect(page.locator('.docrow')).toContainText(key)
+  const remove=button('删除 '+title)
+  await remove.press('Enter')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(remove).toBeFocused()
+  await button('检索与问答').click()
+  const input=page.getByLabel('输入问题或关键词')
+  await input.fill('校准周期')
+  await button('三路对比').press('Enter')
+  await expect(page.locator('.columns article')).toHaveCount(3)
+  if(width===390){
+    for(const name of ['VECTOR','HYBRID','BM25']){
+      await page.locator('.switcher button').filter({hasText:name}).press('Enter')
+      await expect(page.locator('.columns article:visible h2')).toContainText(name)
+    }
+  }
+  await button('提问').click()
+  await expect(page.locator('.answer')).toContainText('37 秒')
+  await input.fill('校准周期是多少')
+  await button('追问').press('Enter')
+  await expect(page.locator('.topic')).toContainText('2 个问题')
+  await page.locator('aside summary').press('Enter')
+  await expect(page.locator('aside .detail')).toContainText('37 秒')
+  await checkWidth(page,width,'library')
+  expect(calls).toEqual(['/api/documents',...Array(3).fill('/api/retrieval/search'),'/api/answers','/api/answers'])
+  const [row]=(await (await request.get('/api/documents')).json()).data.records
+  expect(row.sourceKey).toBe(key)
+  expect((await request.delete('/api/documents/'+row.id+'?revision='+row.revision)).ok()).toBeTruthy()
 })
