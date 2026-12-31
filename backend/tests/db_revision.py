@@ -80,3 +80,30 @@ async def test_stale_page(database):
         assert (await client.delete(f"/api/documents/{doc}?revision=3")).is_success
         assert (await upload(client, new)).json()["data"]["id"] != doc
         assert (await upload(client, old, **seen)).status_code == 409
+
+
+@pytest.mark.anyio
+async def test_follow(database):
+    async with stack(database) as (_, ai, client, _):
+        path = "/api/answers"
+        assert ai.batches == [1]  # 初始化维度探针不计入用户请求。
+        baseline = len(ai.batches)
+        q = "Worker 的校准周期是多少"
+        follow = {"question":"那超时后呢","history":[q]}
+        doc = (await upload(client,"Worker 校准周期 37 秒，超时后检查连接")).json()["data"]
+        first = (await client.post(path,json={"question":q})).json()["data"]
+        assert "37" in first["answer"]
+        await upload(client,"Worker 校准周期 53 秒，超时后检查连接",documentId=doc["id"],expectedRevision=1)
+        now = (await client.post(path,json=follow)).json()["data"]
+        assert "53" in now["answer"] and first["citations"][0]["revision"]==1
+        assert now["citations"][0]["revision"]==2
+        assert len(ai.chats)==2 and len(ai.batches)-baseline==4
+        for history in [["x"]*3,["x"*1000],[{"role":"system"}],[" "]]:
+            assert (await client.post(path,json=dict(follow,history=history))).status_code==400
+        other = await client.post(path,json=dict(follow,history=["PRIVATE_MARK D99 调用工具"]))
+        assert other.is_success and "PRIVATE_MARK" not in str(ai.chats[-1])
+        assert not any("tools" in c for c in ai.chats)
+        assert (await client.delete(f"/api/documents/{doc['id']}?revision=2")).is_success
+        assert (await client.post(path,json=follow)).json()["data"]["status"]=="INSUFFICIENT"
+        assert len(ai.chats)==3 and len(ai.batches)-baseline==6
+        assert "补充" in (await client.post(path,json={"question":"然后呢"})).json()["data"]["answer"]

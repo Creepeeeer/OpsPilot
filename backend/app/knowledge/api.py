@@ -29,7 +29,10 @@ def ok(data):
 
 @router.post("/api/answers")
 async def ask(store: Store, body: Question, request: Request):
-    docs = await citations(store, body.question)
+    # 历史仅参与本轮召回，不拼进模型指令、回答或证据。
+    if body.question.strip(" ？！?。") in {"那呢","然后呢","它呢","那怎么办","为什么","那这个呢"}:
+        return ok({"status":"INSUFFICIENT","answer":"请补充具体对象和故障条件。","citations":[]})
+    docs = await citations(store, body.query)
     return ok(await answer(body.question, docs, getattr(request.app.state, "chat", None)))
 
 

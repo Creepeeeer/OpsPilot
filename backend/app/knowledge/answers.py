@@ -6,7 +6,7 @@ from app.retrieval.ranking import tokenize
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langsmith import tracing_context
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.diagnosis.chat import ChatClient, DependencyUnavailable, ProtocolError
 from app.diagnosis.report import Citation
@@ -17,6 +17,17 @@ from app.knowledge.store import Knowledge, Problem
 class Question(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     question: str = Field(min_length=1, max_length=1000)
+    history: list[str] = Field(default_factory=list, max_length=2)
+
+    @model_validator(mode="after")
+    def bounds(self):
+        if any(not q for q in self.history) or len(self.query) > 1000:
+            raise ValueError("历史与问题合计最多 1000 字符")
+        return self
+
+    @property
+    def query(self):
+        return " ".join([*self.history, self.question])
 
 
 class Draft(BaseModel):
@@ -55,7 +66,7 @@ def supported(question: str, quote: str, doc: Citation, visible: list[Citation])
 
 
 async def answer(question: str, docs: list[Citation], chat: ChatClient | None):
-    insufficient = {"status":"INSUFFICIENT", "answer":"现有文档证据不足，请补充相关资料。", "citations":[]}
+    insufficient = {"status":"INSUFFICIENT", "answer":"现有文档证据不足，请补充对象、条件或相关资料。", "citations":[]}
     # 只使用本次检索的快照，去重后不重排编号，也不在生成后回查数据库。
     visible = {}
     seen = set()

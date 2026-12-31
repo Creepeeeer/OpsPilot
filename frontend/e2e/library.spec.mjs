@@ -141,3 +141,47 @@ test('两个页面确认的版本各自独立', async ({page,context,request})=>
   await expect(page.locator('.docrow')).toContainText('v3')
   expect((await request.delete('/api/documents/'+doc.id+'?revision=3')).ok()).toBeTruthy()
 })
+
+test('页面追问隔离、失败重试与清空',async ({page,browser,baseURL})=>{
+  const other=await browser.newPage({baseURL})
+  const seen=[]
+  let fail=false
+  for(const tab of [page,other]) {
+    await tab.goto('/')
+    await tab.getByRole('button',{name:'检索与问答'}).click()
+    await tab.route('**/api/answers',async r=>{
+      const body=r.request().postDataJSON()
+      seen.push(body)
+      if(fail) return r.fulfill({status:503,json:{code:'DEPENDENCY_UNAVAILABLE'}})
+      if(body.question==='慢问题') await new Promise(resolve=>setTimeout(resolve,300))
+      return r.fulfill({json:{code:'OK',data:{answer:body.question,status:'SUPPORTED',citations:[]}}})
+    })
+  }
+  const ask=async (tab,q,button='提问')=>{
+    await tab.getByLabel('输入问题或关键词').fill(q)
+    await tab.getByRole('button',{name:button,exact:true}).click()
+  }
+  await ask(page,'Worker 校准')
+  await expect(page.locator('.answer')).toHaveText('Worker 校准')
+  await ask(other,'另一个主题')
+  await expect(other.locator('.answer')).toHaveText('另一个主题')
+  fail=true
+  await ask(page,'那超时后呢','追问')
+  await expect(page.getByRole('alert')).toBeVisible()
+  fail=false
+  await ask(page,'那超时后呢','追问')
+  await expect(page.locator('.answer')).toHaveText('那超时后呢')
+  expect(seen[2]).toEqual(seen[3])
+  expect(seen[3].history).toEqual(['Worker 校准'])
+  await ask(other,'时间','追问')
+  await expect(other.locator('.answer')).toHaveText('时间')
+  expect(seen.at(-1).history).toEqual(['另一个主题'])
+  await ask(page,'慢问题','追问')
+  await page.getByText('清空上下文',{exact:true}).click()
+  await page.waitForTimeout(400)
+  await expect(page.locator('.answer')).toHaveCount(0)
+  await other.reload()
+  await other.getByRole('button',{name:'检索与问答'}).click()
+  await expect(other.getByText('追问',{exact:true})).toHaveCount(0)
+  await other.close()
+})

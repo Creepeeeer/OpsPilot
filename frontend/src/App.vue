@@ -113,7 +113,7 @@ async function start() {
     </nav>
     <div v-if="knowledge" v-show="manual && !explore"><Library :mode="knowledge"/></div>
     <Manual v-else-if="manual && connection === 'ready'"/>
-    <div v-if="knowledge" v-show="explore"><Explore :mode="knowledge"/></div>
+    <div v-if="knowledge && explore"><Explore :mode="knowledge"/></div>
     <div v-show="!manual">
     <div class="heading">
       <h1>故障诊断</h1>

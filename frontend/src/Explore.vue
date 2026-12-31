@@ -15,6 +15,7 @@ const answered = ref<Answer>()
 const problem = ref('')
 const busy = ref(false)
 const searched = ref('')
+const history = ref<string[]>([])
 const asked = ref('')
 const hits = computed(()=>columns.value.flatMap(c=>c.hits))
 const mixed = computed(()=>mixedVersions([...hits.value, ...(answered.value?.citations ?? [])]))
@@ -27,7 +28,14 @@ function cancel() {
   busy.value = false
 }
 onUnmounted(cancel)
-function submit(action:'search'|'compare'|'ask') {
+function clearTopic() {
+  cancel()
+  history.value = []
+  answered.value = undefined
+  columns.value = []
+  query.value = problem.value = asked.value = searched.value = ''
+}
+function submit(action:'search'|'compare'|'ask'|'follow') {
   const text = query.value.trim()
   if (!text || busy.value) return
   const controller = current = new AbortController()
@@ -38,10 +46,15 @@ function submit(action:'search'|'compare'|'ask') {
   })
   // 只有主动提问才生成回答。保留独立的问题和快照，后续检索不覆盖已有引用。
   async function execute() {
-    if (action === 'ask') {
-      answered.value = undefined
-      const reply = await post<Answer>('answers',{question:text})
+    if (action === 'ask' || action === 'follow') {
+      const previous = action==='follow' ? history.value : []
+      if ([...previous,text].join(' ').length > 1000) {
+        problem.value = '问题合计超过 1000 字符，请精简问题或清空上下文。'
+        return
+      }
+      const reply = await post<Answer>('answers',previous.length ? {question:text,history:previous} : {question:text})
       if (controller === current) {
+        history.value = [...previous,text].slice(-2)
         answered.value = reply
         asked.value = text
       }
@@ -79,8 +92,11 @@ function submit(action:'search'|'compare'|'ask') {
         <button :disabled="!query.trim() || busy"><Search/>检索</button>
         <button type="button" @click="submit('compare')" :disabled="!query.trim() || busy || !mode.embedding"><Columns2/>三路对比</button>
         <button type="button" class="primary" @click="submit('ask')" :disabled="!query.trim() || busy || !mode.chat"><MessageSquare/>提问</button>
+        <button v-if="history.length" type="button" @click="submit('follow')" :disabled="busy || !query.trim()">追问</button>
+        <button v-if="history.length || busy" type="button" @click="clearTopic">清空上下文</button>
         <button v-if="busy" type="button" @click="cancel">取消</button>
       </div>
+      <p v-if="history.length" class="hint">追问会参考最近 {{ history.length }} 个问题并重新检索。点击「提问」开始新话题。</p>
       <p class="hint">{{ mode.embedding ? '对比会分别请求三路，可能调用两次查询向量。仅按名次比较。' : '向量服务未启用，仅可用 BM25。' }}
         {{ !mode.chat ? '聊天服务未配置。' : '提问仅使用文档，不查询现场工具。' }}</p>
     </form>
