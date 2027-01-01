@@ -2,6 +2,8 @@
 
 > **当前进度**　Vue 3 工作台支持 SSE 诊断、调用计量、回放对比和 BM25 手册检索。普通入口支持版本化知识库、三路检索、原文摘录问答和有限追问。LangGraph 使用只读回放，LangChain 消息与用量协议已离线验证。普通启动不注入模型替身，缺少模型或检索器时诊断返回 503，状态接口仍然可用。LIVE 未开放。
 
+**只想看效果**　仓库根目录运行 `uv run --directory backend python -m evals.demo --ui`，打开 [工作台](http://127.0.0.1:8091/)。已装 Docker Compose 也可以直接执行 `docker compose up --build`。两者任选一种。想导入自己的手册请看[普通知识库](#隔离数据库测试)，演示入口只读。
+
 ## 用 Docker Compose 打开离线演示
 
 在根目录的 PowerShell 执行 `docker compose up --build`，就绪后访问 [工作台](http://127.0.0.1:8091/)，依次选择 R01、R02、R03 并点击「开始诊断」。首次构建需要下载基础镜像与 npm、Python 依赖。运行时只使用内置手册、模型替身和离线回放，不提供普通知识库。容器内部监听 8091，宿主仅发布到 127.0.0.1。按 Ctrl+C 停止，再运行 `docker compose down` 清理本项目。
@@ -43,7 +45,16 @@ npm.cmd --prefix frontend run build
 | 队列为空、消费者在线、投递器关闭、日志确认新任务已受理 | 优先排查任务投递环节 |
 | 只有「排队很久」一句描述，运行数据无法获取 | 列出可能原因和待查项，保留不确定性 |
 
-## 从这里开始
+## Windows 与 PyCharm 十分钟演示
+
+先按上面步骤安装依赖并构建页面，下载时间单列。Windows 实测使用 Python 3.12、Node 24 和 Edge。以下运行配置用相同工作目录和解释器在 PowerShell 复验，未操作 IDE 界面。
+
+1. 前两分钟，在 PyCharm 打开仓库根目录，Python 模块填 `evals.demo`，参数填 `--ui`，工作目录选 `backend`，解释器选 `backend\.venv\Scripts\python.exe`。也可以在 backend 的 PowerShell 直接运行 `.\.venv\Scripts\python.exe -m evals.demo --ui`。
+2. 第 2～5 分钟，打开终端显示的本机地址。确认「离线回放」，运行 R01 并展开 T1、T2，查看积压、消费者数和 Worker 状态。展开「阶段与请求用量」，缺少价格时费用未知。
+3. 第 5～8 分钟，固定 R01 后改选 R02，用相同问题和五分钟窗口对比投递与消费。关闭对比再选 R03，观察超时后队列状态仍未知。
+4. 第 8～10 分钟，切到「手册检索」，搜索 `judge_task` 查看投递环节。回到诊断，重置，最后用 PyCharm 停止按钮或终端 Ctrl+C 关服务。
+
+## 只检查普通应用的状态
 
 使用 Python 3.12 和 uv。在仓库根目录的 PowerShell 中执行
 
@@ -82,13 +93,13 @@ Windows 上在仓库根打开两个 PowerShell 终端。需要 uv、Python 3.12 
 1. 后端执行 `uv run --directory backend python -m evals.demo`。
 2. 前端执行 `Set-Location frontend`，首次运行 `npm.cmd ci`，然后 `npm.cmd run dev`。打开 Vite 显示的 127.0.0.1 地址。若后端改用 18091 端口，在启动前端前执行 `$env:OPSPILOT_PORT='18091'`。
 
-页面只在识别到演示服务后允许提交。选择 R01，按 Ctrl+Enter，展开右侧 T1 查看队列摘要与时间，展开 T2 查看 Worker，点击 D 编号查看手册原文与版本。案例与观测均为本地回放。前端验证在 frontend 执行 `npm.cmd test`、`npm.cmd run typecheck` 和 `npm.cmd run build`。
+演示模式下选择 R01，按 Ctrl+Enter，展开右侧 T1 查看队列摘要与时间，展开 T2 查看 Worker，点击 D 编号查看手册原文与版本。案例与观测均为本地回放。前端验证在 frontend 执行 `npm.cmd test`、`npm.cmd run typecheck` 和 `npm.cmd run build`。
 
 ### 浏览器回归
 
 先在根目录执行 `uv sync --directory backend --locked`。在 frontend 执行 `npm.cmd ci` 后用 `npm.cmd run test:e2e`，快速单测仍是 `npm.cmd test`。Windows 默认使用 Edge。未安装时在 frontend 执行 `npx.cmd playwright install chromium`，设置 `$env:PW_CHANNEL='chromium'` 后运行。测试在独立的回环端口自启并回收演示与 Vite，失败截图只保存在已忽略的 test-results 中。
 
-本机 Edge 实测 7 项通过，2 项真实回放与 5 项受控交互。真实核心流程 R01、R02、R03 各发送一次流式诊断 POST，查手册、固定与开关对比没有追加诊断请求。另测窄屏、键盘、不同窗口、取消、迟到数据、提前 EOF 和服务错误。
+Edge 演示回归覆盖 3 项回放和 7 项受控交互，知识库回归另行运行。真实核心流程 R01、R02、R03 各发送一次流式诊断 POST，查手册、固定与开关对比没有追加诊断请求。另测窄屏、键盘、不同窗口、取消、迟到数据、提前 EOF 和服务错误。
 
 ### 两分钟对比演示
 
@@ -103,7 +114,7 @@ Windows 上在仓库根打开两个 PowerShell 终端。需要 uv、Python 3.12 
 | 业务能力 | 完成条件 | 状态 |
 |---|---|---|
 | 应用骨架 | 无外部服务可启动，状态接口及测试通过 | 已通过 TestClient 与两种入口的本机 HTTP 验证 |
-| 文档入库 | 文档重复导入不产生重复片段，失败保留旧版 | 已验证规范化、摘要和分块，尚未入库 |
+| 文档入库 | 文档重复导入不产生重复片段，失败保留旧版 | 已在专属 pgvector 临时库验证导入、复用、覆盖冲突、删除和回滚 |
 | 检索与问答 | 能定位来源，比较语义、关键词与混合召回 | 正式库支持 BM25、VECTOR、HYBRID 及带版本引用的问答，真实语义质量待评测 |
 | 工具与诊断 | 相同排队现象下区分原因，证据不足时停止 | 已接通 LangGraph、只读回放和报告核验，真实模型待接入 |
 | 回放与效果验证 | 对照固定用例，留下可重跑的报告和失败样本 | R01～R08 离线自动检查 8/8 通过，语义复核及真实模型评测待做 |
@@ -135,6 +146,8 @@ Windows 上在仓库根打开两个 PowerShell 终端。需要 uv、Python 3.12 
 - 在 backend 运行 `uv run python -m evals.strategies` 与 `uv run python -m evals.expanded_set` 可复查[检索实验](docs/evaluation.md)。回放入口仍可在没有数据库或密钥时独立使用。
 
 ## 离线验证
+
+完整复现命令与已知误答见[交接记录](docs/evaluation.md#p60-干净工作树复验)，考后从[四次练习](docs/development.md#考后四次练习)开始。
 
 从仓库根目录在 Windows PowerShell 运行全部场景并生成报告
 
@@ -176,4 +189,4 @@ uv run pytest -q tests/test_replay.py tests/test_executor.py tests/test_finalize
 
 ## 技术路线
 
-Python 3.12、FastAPI、LangGraph 和 LangChain Core。uv 管理依赖，pytest 验收。Vue 3、TypeScript 和 Vite 提供工作台，Vitest 与 Playwright 分别验证前端逻辑和浏览器交互。PostgreSQL、pgvector 和真实供应商接入待验证。
+Python 3.12、FastAPI、LangGraph 和 LangChain Core。uv 管理依赖，pytest 验收。Vue 3、TypeScript 和 Vite 提供工作台，Vitest 与 Playwright 分别验证前端逻辑和浏览器交互。PostgreSQL 与 pgvector 已在专属临时库实测，真实供应商接入待验证。

@@ -2,7 +2,7 @@
 
 [返回入口](../README.md) · [数据模型](database-design.md) · [工具执行边界](retrieval-and-agent.md)
 
-> **已实现** `GET /api/status`、回放 `POST /api/diagnoses` 与 `POST /api/diagnoses/stream`。普通应用提供文档导入、列表和删除。演示实例另提供 `GET /api/demo` 与手册检索，不注册文档写入口。示例中的 ID、时间、分数和观测为模拟值。
+> **已实现** `GET /api/status`、回放 `POST /api/diagnoses` 与 `POST /api/diagnoses/stream`。普通应用提供能力查询、文档导入、列表、删除、检索、问答和可选轨迹。演示实例另提供 `GET /api/demo` 与手册检索，不注册文档写入口。示例中的 ID、时间、分数和观测为模拟值。
 
 ## 通用约定
 
@@ -89,7 +89,7 @@ query 去空白后 1～1000 字符。strategy 支持 VECTOR、BM25、HYBRID，�
 
 SSE observation 和最终 observations 共用可选字段 `timeBasis`。SOURCE 表示来源采样，LOCAL_READ 仅指本机读取，不代表 Broker 采样时刻。缺失 observedAt 显示未知，旧版无来源时只展示观测时间。
 
-显式运行 `python -m evals.demo` 才注册 `GET /api/demo`。标准成功体的 data 包含 `mode=REPLAY`、`model=OFFLINE_STUB` 和 cases（仅 caseId、question）。模型替身仅支持排队、沙箱及日志相关问题，范围外返回 400。普通服务没有能力接口，客户端不得通过请求参数切换依赖。
+演示入口（本机或 Compose）注册 `GET /api/demo`。标准成功体的 data 包含 `mode=REPLAY`、`model=OFFLINE_STUB` 和 cases（仅 caseId、question）。模型替身仅支持排队、沙箱及日志相关问题，范围外返回 400。普通服务通过 `GET /api/capabilities` 报告配置能力，客户端不得通过请求参数切换依赖。
 
 当前测试通过依赖注入提供模型替身和手册检索器。普通服务未配置时返回 503。编号格式为 `R` 加两位数字，非法格式及路径返回 400，未登记编号返回 404。LIVE 当前关闭，合法的 LIVE 请求返回 503，不会执行回放。观测未取得时 `observedAt` 可为 null。
 
@@ -166,6 +166,8 @@ data: {"requestId":"req-008","id":"T1","tool":"getQueueStatus","status":"OK","su
 | 504 | UPSTREAM_TIMEOUT | 上游超时且无法形成有效报告 |
 
 ## 本机诊断轨迹
+
+普通模式展开报告时按 requestId 获取已保存的步骤，按 seq 展示。模型与工具次数为累计值，不逐步相加。费用和 Token 直接取终态 metrics。演示模式只展示当前 SSE 事件及计量，不请求轨迹。
 
 仅普通入口配置专属库、重跑 --init 并显式设置 OPSPILOT_TRACE_ENABLED=true 后启用。按响应 requestId 调用 GET /api/traces/{requestId} 只读查询，不重新执行。未启用、未找到及过期返回 404。data 含 status（COMPLETE、TIMEOUT、CANCELLED、ERROR、INCOMPLETE）、stopReason 和 steps。每步记录 seq、stage、elapsedMs、累计 modelCalls 和 toolAttempts，按需包含白名单工具名、工具状态及修订号。断连清理限 750 ms，写失败仅记 TRACE_WRITE_FAILED 和随机请求 ID。只在结束时一次落库，进程崩溃可能缺整条记录。仅显示七天内数据，新写入时清理过期记录并最多保留 200 条。
 

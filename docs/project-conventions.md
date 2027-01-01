@@ -38,11 +38,11 @@
 | `OPSPILOT_CHAT_MODEL` | 问答与诊断 | 对话模型 |
 | `OPSPILOT_EMBED_MODEL`、`OPSPILOT_EMBED_DIM` | 向量化 | 模型标识与实际维数 |
 | `OPSPILOT_EXTERNAL_AI_ENABLED` | 默认 false | 允许向已配置的外部服务发送获准的材料 |
-| `OPSPILOT_LIVE_ENABLED` | 默认 false | 与模型开关独立，启用明确配置的只读观测 |
+| `OPSPILOT_TRACE_ENABLED` | 默认 false | 普通入口使用专属库记录脱敏诊断轨迹，需先执行初始化 |
 
-`python -m app.main` 通过 Settings.from_env 显式读取项目环境变量，不自动加载文件。仅 true 放行已配置的 AI 服务。LIVE 保持关闭。端点、服务范围和凭据只允许从受控配置读取。不要接受请求体中的任意主机路径、模型地址或文件系统路径。
+`python -m app.main` 通过 Settings.from_env 显式读取项目环境变量，不自动加载文件。仅 true 放行已配置的 AI 服务。LIVE 保持关闭，`OPSPILOT_LIVE_ENABLED` 只是设计占位。端点、服务范围和凭据只允许从受控配置读取。不要接受请求体中的任意主机路径、模型地址或文件系统路径。
 
-诊断专用 DiagnosisChat 在图的剩余时限内只绑定白名单工具并 await 一次 ainvoke，无自动循环。接入供应商时必须关闭 SDK 重试并验证协议、用量、超时与出域范围。普通问答不绑定诊断工具，当前尚未开放。离线契约测试直接注入本地消息替身。
+诊断专用 DiagnosisChat 在图的剩余时限内只绑定白名单工具并 await 一次 ainvoke，无自动循环。接入供应商时必须关闭 SDK 重试并验证协议、用量、超时与出域范围。普通问答需要知识库与聊天能力，不绑定诊断工具。离线契约测试直接注入本地消息替身。
 
 ## 权限与失败处理
 

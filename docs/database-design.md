@@ -4,7 +4,7 @@
 
 ## 持久化边界
 
-只使用 OpsPilot 独立的 PostgreSQL 数据库和 pgvector 扩展。初期两张表。工具观测、诊断中间状态随单次请求结束释放。回放集和预期标签保存在本地测试资源中，评测输出按批次存文件。无需复制 creepOJ 的 MySQL 数据或持有写权限。
+只使用 OpsPilot 独立的 PostgreSQL 数据库和 pgvector 扩展。文档和片段分别存放，另有单行 knowledge_generation 跟踪提交代次。初始化还会创建 diagnosis_trace 表。启用轨迹后仅记录脱敏阶段与计量，详见[轨迹保留规则](api.md#本机诊断轨迹)。原始工具结果和模型消息不持久化。回放集和预期标签保存在本地测试资源中，评测输出按批次存文件。无需复制 creepOJ 的 MySQL 数据或持有写权限。
 
 ## Python 数据访问
 
@@ -39,7 +39,7 @@
 | embedding | vector(d) | 非空，d 在引入模型时确定，整库统一 |
 | created_at | TIMESTAMPTZ | 非空 |
 
-约束使用 `UNIQUE(document_id, ordinal)` 和 `CHECK (ordinal >= 0)`。初期不增加近似索引。具体建表脚本随数据库模块落地，文档中的 `d` 是占位符，不能原样执行。
+约束使用 `UNIQUE(document_id, ordinal)` 和 `CHECK (ordinal >= 0)`。初期不增加近似索引。建表脚本见 [init.sql](../backend/sql/init.sql)，文档中的 `d` 是占位符，不能原样执行。
 
 ## 一致性与失败恢复
 

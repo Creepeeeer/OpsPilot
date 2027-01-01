@@ -1,8 +1,57 @@
-# OpsPilot 开发顺序与首个 Codex 任务
+# OpsPilot 开发顺序与考后阅读路线
 
 [返回入口](../README.md) · [整体架构](architecture.md) · [协作约定](../AGENTS.md)
 
-## 工程起点
+## 考后四次练习
+
+以下命令在 backend 执行。先按 [README](../README.md#隔离数据库测试) 准备环境。数据库练习只用 tests.database 创建的临时实例，可在单独的 PowerShell 终端设置 PYTEST_ADDOPTS，做完关闭该终端，避免后续测试被筛选。
+
+### 1. 文档覆盖与事务
+
+从 [store.py](../backend/app/knowledge/store.py) 的 `Knowledge.put` 进入，跟到 `prepare` 与 `validate_vectors`。在计算 missing 和进入写事务处打断点，比较相同输入、部分变化和并发覆盖。把 revision 条件更新与 Java 乐观锁对照，把 knowledge_generation 看成一次提交后可见的缓存版本。
+
+```powershell
+$env:PYTEST_ADDOPTS='-k concurrent_http_writes'
+uv run python -m tests.database
+```
+
+可把筛选项改为 `db_documents` 观察 ENCODE 的复用次数，再回到并发测试核对一方成功、另一方冲突。面试时可以问，为什么在事务外调用向量服务，进入事务后却还要校验文档版本？
+
+### 2. 检索和引用
+
+从 [search.py](../backend/app/knowledge/search.py) 的 `search` 读起，再看 [answers.py](../backend/app/knowledge/answers.py) 的 `answer` 和 `check_claims`。在 matches_topic 分支打断点。一次检索像读事务中的快照，回答引用保留当时的片段，不能用新版本替换旧证据。
+
+```powershell
+$env:PYTEST_ADDOPTS='-k grounding'
+uv run python -m tests.database
+uv run python -m evals.grounding
+```
+
+先看 Worker 与 Scheduler 的对照，再定位 N05。面试时可以问，即使原句和证据 ID 都存在，为什么还可能答错单位或条件？
+
+### 3. LangGraph 与工具预算
+
+从 [workflow.py](../backend/app/diagnosis/workflow.py) 的 `decide` 跟到 `observe` 和 [executor.py](../backend/app/tools/executor.py) 的 `execute`。在 begin_model_call 前打断点，比较模型次数、工具尝试次数和剩余时间。像 Java 服务的请求超时预算，每一轮只能使用剩余时间。
+
+```powershell
+uv run python -m evals.replay --cases R01 R03 R08
+```
+
+检查 R03 的未知状态和 R08 的权限边界。面试时可以问，发生超时后，为什么不能用零消费者补齐报告？
+
+### 4. SSE、取消和计量
+
+从 [main.py](../backend/app/main.py) 的 `EventStream.__call__` 进入，在等待 FIRST_COMPLETED 后暂停。查看 [Trace.record](../backend/app/diagnosis/trace.py) 和 [Meter.summary](../backend/app/meter.py)。对比 Java 异步请求断开连接与取消后台任务，二者需要显式关联。
+
+```powershell
+uv run pytest -q tests/test_stream.py
+```
+
+观察挂起的模型任务如何结束，随后在演示页面展开用量。面试时可以问，累计调用次数为何不能跨步骤相加，未上报 Token 又为什么不能按零计费？
+
+## 早期工程起点（历史计划）
+
+以下任务保留原始时间预算，已实现部分无需重复搭建。当前验收以 [P60 记录](evaluation.md#p60-干净工作树复验) 为准。
 
 解压后将 OpsPilot 目录作为独立仓库的根目录。根目录直接包含 README.md、AGENTS.md、docs、examples。用熟悉的编辑器打开根目录，先完成一次无数据库、无模型、无外部账户的请求。建议在本机或 WSL 里选定一个 Python 环境并贯穿后续开发。
 

@@ -263,3 +263,42 @@ d85521a 加测量脚本与合并模型、维度检查后分别跑完 54 组，�
 |512 混合 覆盖后|后|151.1|56.79/64.22|123|3/3|22.79|804|
 
 512 段只读 EXPLAIN ANALYZE 中，模型前缀检查顺扫两篇用 0.018 ms，向量顺扫 512 段加 top-N heapsort（29 kB）用 0.304 ms。相较热请求总时间，先省掉向量路径一次独立 SQL 往返，保留精确排序。关键词路径没改，p95 也有波动，不能把差值全归因于优化。单次构建约 8 ms，同批共享，屏障回归另测并发修改、删除、回滚和取消后的连接归还。
+
+## P60 干净工作树复验
+
+基线 [5500704](https://github.com/Creepeeeer/OpsPilot/commit/550070462ebad33d9f81d5cf5da067d92ccaa324) 包含 P51～P59。P60 只更新说明。将 origin/master 检出到空的 detached 工作树，开始时无本地配置、虚拟环境、node_modules 或 dist。以下均为本次实跑，历史表格保留各自基线。
+
+### 安装与镜像
+
+Windows PowerShell，Python 3.12.16，uv 0.14.0，Node 24.11.1。backend 运行 `uv sync --locked`，frontend 运行 `npm.cmd ci --no-audit --no-fund`。Windows 使用已安装的 Edge。WSL Ubuntu 使用本地 Docker 与已拉取的 `pgvector/pgvector:0.8.1-pg17`，数据库测试前设置 `$env:OPSPILOT_TEST_WSL='Ubuntu'`。Linux CI 按 tests.database.IMAGE 拉取数据库镜像，并在构建后用本地 Playwright 安装 Chromium 和系统依赖。Compose 首建需要 Python、Node、uv 基础镜像和依赖下载，本机 Docker Hub 的 Node 拉取超时后采用 ECR Public 上的 Docker 官方 Node 镜像。
+
+### 验收记录
+
+|目录|命令|本次结果|
+|---|---|---|
+|backend|`uv run pytest -q`，`uv run python -m evals.replay --all`|305 通过，模型替身回放 8/8|
+|backend|`uv run python -m evals.retrieval --layers all --limit 120`，再把 120 改为 600|held 各 10 道可答，BM25 首块 Top1 7/10、Recall@3 9/10、MRR@5 0.800。补邻居后 Top1 依次 4/10、7/10。无答案非空各 1/2。两档都跳过真实向量与混合语义评测|
+|backend|`uv run python -m evals.expanded_set`|P49 两档首块 Top1、Recall@3 均 19/20，MRR@5 0.950，无答案非空 4/4|
+|backend|`uv run python -m evals.grounding`|P49 正确 9/20、错引 2/20、误拒 9/20、误放 0/4。P54 正确 12/12、错引和误拒各 0/12、误放 5/12。两组协议错误、跳过均为 0|
+|backend|`uv run python -m tests.database`|真实 PostgreSQL 17.8 和 pgvector 0.8.1，25 通过，模型及向量用本地替身|
+|frontend|`npm.cmd test`、`npm.cmd run typecheck`、`npm.cmd run build`|11 通过，类型和构建通过|
+|frontend|`npm.cmd run test:e2e`，再设 `$env:OPSPILOT_TEST_SAME_ORIGIN='1'` 重跑|Edge 代理与同源各 10 通过，含受控取消及故障|
+|backend|`uv run python -m tests.browser`|Edge 知识库 12 通过，含专属库、回环 HTTP 协议替身和受控故障|
+|backend|`.\.venv\Scripts\python.exe -m evals.demo --ui` 另加空闲端口，第二终端 `uv run python -m tests.smoke 65433`|Windows 实测 65433，页面、资源、状态、手册和三条 SSE 通过，详见 README 演示。未打开 PyCharm GUI|
+|根目录|WSL 内设置 OPSPILOT_DEMO_PORT 为 18361，使用同一专属项目名执行下列命令|Compose 构建、就绪、UID 10001、回环映射、三组 SSE、清理通过|
+|GitHub|master push 触发的 [Actions 运行 53082058906](https://github.com/Creepeeeer/OpsPilot/actions/runs/53082058906)|Linux 基础测试、临时库、两种 Chromium 浏览器回归、Compose 与清理均成功。未单独触发 PR 与手动运行|
+
+复验 Compose 时，从根目录执行。Windows 实测在 WSL 执行 Docker 命令，在 Windows 的同一工作树执行 uv 命令。请使用空闲端口和未占用的专属项目名。
+
+```bash
+export OPSPILOT_DEMO_PORT=18361
+docker compose -p opspilot_p60_clean_60fb --env-file /dev/null config -q
+docker compose -p opspilot_p60_clean_60fb --env-file /dev/null build
+docker compose -p opspilot_p60_clean_60fb --env-file /dev/null up -d --wait
+uv run --directory backend python -m tests.smoke 18361
+docker compose -p opspilot_p60_clean_60fb --env-file /dev/null down
+```
+
+R01、R02 分别调用 2、3 次工具，均 SUPPORTED / FINAL。R03 调用 1 次，INSUFFICIENT / MISSING_EVIDENCE。P58 首次验收还在 18359 制造了本项目的端口冲突，切换 18360 后启动及再次启动均成功。
+
+P51 的八个 HTTP 对照全部复验。Worker 问题不再接受 Scheduler 的 53 秒，接受 Worker 的 37 秒。省略主语追问保留 Worker，拒绝 Scheduler，明确切换到 Scheduler 可答。PENDING 正确释义通过，仅出现标记时拒答。同一校准周期 37 与 53 秒冲突拒答。两种页面发出的 R07 均为沙箱连接重试，R08 均为重启与完整日志请求，页面核对禁止写操作。上述结果限于合成数据和替身，P54 的单位和条件误放仍需研究。未接通真实模型、真实故障或 LIVE。
