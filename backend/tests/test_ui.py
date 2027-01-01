@@ -80,3 +80,15 @@ def test_failed_build_never_serves_old_ui(monkeypatch):
     with pytest.raises(SystemExit, match="npm ci"):
         ui.mount_ui(demo)
     assert TestClient(demo).get("/").status_code == 404
+
+
+def test_prebuilt_needs_only_dist(tmp_path, monkeypatch):
+    monkeypatch.setattr(ui, "FRONTEND", tmp_path)
+    demo = create_demo()
+    with pytest.raises(SystemExit):
+        ui.mount_ui(demo, prebuilt=True)
+    build(tmp_path)
+    ui.mount_ui(demo, prebuilt=True)
+    with TestClient(demo) as client:
+        assert client.get("/assets/main.js").text == "ok"
+        assert client.get("/src/App.vue").status_code == 404

@@ -1,0 +1,11 @@
+services:
+  demo:
+    build: .
+    ports:
+      - "127.0.0.1:${OPSPILOT_DEMO_PORT:-8091}:8091"
+    healthcheck:
+      test: ["CMD", ".venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/api/demo', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 10s

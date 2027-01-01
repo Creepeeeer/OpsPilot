@@ -65,9 +65,9 @@ def prepare_ui(root: Path = FRONTEND) -> dict[str, Path]:
     return files
 
 
-def mount_ui(app: FastAPI) -> None:
+def mount_ui(app: FastAPI, *, prebuilt: bool = False) -> None:
     try:
-        files = prepare_ui()
+        files = assets(FRONTEND) if prebuilt else prepare_ui()
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
         raise SystemExit(f"前端构建不可用。{REPAIR}") from exc
 
